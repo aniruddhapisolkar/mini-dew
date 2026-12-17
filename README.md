@@ -2,7 +2,15 @@
 
 Experimental macOS WebKit fork of [Dew](https://github.com/computer-agent-labs/dew/tree/febbe128b2bed9d199215452b5aeb7571b86fcbc). The original AppKit interface now uses the system WebKit engine for every page. Computer Agent Labs does not maintain or support this fork.
 
+## Install on Apple silicon
+
+[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.1/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
+
+This preview is ad hoc signed and has not been notarized. macOS may block the first launch. The browser retains upstream interface labels and the development icon.
+
 ## Build
+
+Run `make dmg` to build and package `build/mini-dew-arm64.dmg`.
 
 Use Xcode 27, XcodeGen 2.46 or newer and Python 3 on Apple silicon. Run `make` for a Release build. Homebrew installs XcodeGen if missing. If switching from the [previous Chromium build](https://github.com/aniruddhapisolkar/mini-dew/tree/93eff37a4ed58011ddd1664a716a7a159077ed1c), run `make clean` first to clear previously embedded frameworks.
 

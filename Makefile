@@ -1,12 +1,11 @@
-.PHONY: all app deps gen build clean
+.PHONY: all app deps gen build clean dmg
 CONFIG ?= Release
-ARCH := $(if $(filter command line,$(origin ARCH)),$(ARCH),arm64)
-ifneq ($(filter-out arm64 x86_64 universal,$(ARCH)),)
-$(error ARCH=$(ARCH): arm64 (the default), x86_64 or universal)
+ifneq ($(filter command line,$(origin ARCH)),)
+ifneq ($(ARCH),arm64)
+$(error Only Apple silicon (arm64) is supported)
 endif
-ARCH_NON_DEFAULT := $(filter-out arm64,$(ARCH))
-DERIVED := build/DerivedData$(if $(ARCH_NON_DEFAULT),-$(ARCH))
-ARCH_FLAGS := $(if $(ARCH_NON_DEFAULT),DEW_ARCH=$(ARCH) 'ARCHS=$(if $(filter universal,$(ARCH)),arm64 x86_64,$(ARCH))' ONLY_ACTIVE_ARCH=NO)
+endif
+DERIVED := build/DerivedData
 XCODEBUILD_FLAGS ?=
 APP := $(DERIVED)/Build/Products/$(CONFIG)/Dew.app
 
@@ -24,8 +23,11 @@ gen: deps
 # Dew's UI is AppKit only: after the build, scripts/check-no-swiftui.sh fails it when any Mach-O in the app links or
 # imports SwiftUI, SwiftUICore or AttributeGraph.
 build: gen
-	xcodebuild -project Dew.xcodeproj -scheme Dew -configuration $(CONFIG) -derivedDataPath $(DERIVED) -quiet $(ARCH_FLAGS) $(XCODEBUILD_FLAGS) build
+	xcodebuild -project Dew.xcodeproj -scheme Dew -configuration $(CONFIG) -derivedDataPath $(DERIVED) -quiet ARCHS=arm64 $(XCODEBUILD_FLAGS) build
 	scripts/check-no-swiftui.sh "$(APP)"
 
 clean:
 	rm -rf build Dew.xcodeproj
+
+dmg: build
+	scripts/make-dmg.sh "$(APP)"
