@@ -1,0 +1,6 @@
+# Workspaces
+keywords: workspace space project group pages sidebar archive private new switch overview all move back previous recent last
+
+Pages live in workspaces, listed in the sidebar. [[command:createWorkspace]] makes one, [[command:createPrivateWorkspace]] makes a private one whose pages aren't kept, and [[command:archiveWorkspace]] puts one away with its pages (it can come back). [[command:nextWorkspace]] and [[command:previousWorkspace]] switch between them. With the workspace row on, the icon left of Junk drawer in the sidebar's bottom bar takes you back to the workspace you were in before. Each window remembers its own workspace switches. A new window can go back to the workspace you opened it from. If another window shows the workspace offered by Back, clicking the icon brings that window forward. Junk drawer and Agent hub have their own icons.
+
+[[command:showAllWorkspaces]] (or the button in the sidebar's bottom-left corner) opens a sheet with every workspace and its pages side by side. Type to search across workspaces. Click a matching page to open it, or use Up and Down to choose a match and Return to open it. Click a workspace's name to return to it where you left off. With the search field empty, the arrow keys move between workspaces. You can also drag a page onto another workspace to move it there with its subpages.

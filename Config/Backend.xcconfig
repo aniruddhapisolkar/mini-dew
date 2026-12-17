@@ -1,0 +1,21 @@
+// Backend settings for the app target. Values that must not be committed go in backend.local.xcconfig (git-ignored;
+// the release jobs pass the publisher's copy along). The app holds no Google client or secret: "Continue with Google"
+// goes through Dew's server.
+//
+// Which Dew server the app talks to (`DewBackendConfig.Server`, through the Info.plist's DewServerURL, …). Empty here:
+// a build without a server has no account, sync or cloud sessions. The private repository's Private/Config/Server.xcconfig
+// names Dew's own; backend.local.xcconfig may name another. `--dew-api=<url>` overrides it at launch (dev and E2E).
+// Write a URL's `//` as `/$()/`: in an xcconfig, `//` starts a comment.
+DEW_SERVER_URL =
+// Apple's Services ID for "Continue with Apple" on the server's team; empty: no Sign in with Apple.
+DEW_APPLE_SERVICES_ID =
+// Registered on the Services ID; empty: the server's /apple-sign-in and /auth/apple/return.
+DEW_APPLE_REDIRECT_URL =
+DEW_APPLE_BROWSER_RETURN_URL =
+// Usage stats' PostHog project key (the Info.plist's DewPostHogKey, docs/analytics.md): not set here, so it comes from
+// DEW_POSTHOG_KEY in the build's environment, and a build without one has no analytics client. Private/Config/Server.xcconfig
+// names Dew's own project.
+// YES in a build with Private/ (its Server.xcconfig): Dew must find its private side at launch (`PrivateExpected`).
+DEW_PRIVATE_EXPECTED =
+#include? "../Private/Config/Server.xcconfig"
+#include? "backend.local.xcconfig"

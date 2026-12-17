@@ -1,0 +1,36 @@
+.DS_Store
+build/
+DerivedData/
+ThirdParty/cef/
+ThirdParty/downloads/
+*.xcuserstate
+xcuserdata/
+.build/
+artifacts/tmp/
+# Runs on another Mac copy their artifacts back here
+artifacts/host-*/
+Dew.xcodeproj/
+experiments/**/node_modules/
+# Local code-signing identity for dev builds (scripts/embed-cef.sh)
+Config/signing.local
+# Local backend secrets (Config/Backend.xcconfig includes it when present)
+Config/backend.local.xcconfig
+# Local bundle id for this checkout's builds (Config/App.xcconfig; HACKING.md says how to set one)
+Config/identity.local.xcconfig
+__pycache__/
+
+# Only openly licensed fonts live here (lint rule 17); the brand font is in Private/. A stale copy of it from before it
+# moved there: delete it; never commit it here
+Sources/DewCore/DesignSystem/Resources/Fonts/*.ttf
+!Sources/DewCore/DesignSystem/Resources/Fonts/PressStart2P-Regular.ttf
+/.ploy/
+
+# Local agent instructions written by tooling, never committed: Codex reads AGENTS.override.md instead of AGENTS.md,
+# Claude Code reads CLAUDE.local.md beside CLAUDE.md, and .claude/settings.local.json holds a checkout's own settings.
+/AGENTS.override.md
+/CLAUDE.local.md
+/.claude/settings.local.json
+
+# A maintainer's checkout: the private half nests at Private/, and its agent files stay local.
+/Private/
+/artifacts/

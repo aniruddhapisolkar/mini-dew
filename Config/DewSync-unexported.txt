@@ -1,0 +1,14 @@
+# Private Rust / C symbols from static libconvexmobile.a linked into DewSync.
+# Nothing outside DewSync imports ConvexMobile's C/Rust FFI; keeping these out of DewSync's dynamic export table
+# lets DEAD_CODE_STRIPPING discard unreachable aws-lc / Rust code and cuts dynamic-linker export-trie load time.
+_aws_lc_*
+_ffi_convexmobile_*
+_uniffi_convexmobile_*
+_UNIFFI_META_*
+__ZN*17h????????????????E
+__ZN*17h????????????????E.llvm.*
+__RN*
+___rust_*
+___rg_*
+___rdl_*
+_rust_*

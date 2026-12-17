@@ -1,0 +1,19 @@
+{
+  "id": "workspace",
+  "title": "A workspace for a project",
+  "keywords": "workspace new workspace create add",
+  "steps": [
+    {
+      "point": "sidebar.newWorkspace",
+      "note": "Click + for a new workspace (New Workspace, if it shows a menu): one project's pages, kept together.",
+      "until": "workspace.added"
+    },
+    {
+      "point": "workspaceSettings.name",
+      "note": "Give it a name, then press Return.",
+      "until": "workspace.named"
+    }
+  ],
+  "done": "Switch workspaces from the workspace's name above its pages, or their icons on the sidebar's edge.",
+  "doItForMe": "Make a workspace"
+}

@@ -1,0 +1,4 @@
+# Passwords and password managers
+keywords: password passwords password manager keychain dew keychain icloud keychain icloud passwords apple passwords passwords app saved 1password bitwarden lastpass dashlane keeper proton pass extension import nordpass enpass roboform other
+
+Dew Keychain, the default, saves logins in iCloud Keychain, apart from Apple's Passwords app: Dew's don't show there, and ones already there aren't in Dew until you export them and use [[command:importPasswords]]. iCloud Passwords works on macOS 26 and later: add it, then enter the code your Mac shows. Settings › Passwords & AutoFill › Password manager adds 1Password, Bitwarden, LastPass, Dashlane, Keeper or Proton Pass. Others work as extensions: Dew asks whether to use well-known ones as they install, or any that takes over saving.

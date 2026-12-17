@@ -1,0 +1,15 @@
+{
+  "id": "side-by-side",
+  "title": "Two pages side by side",
+  "keywords": "side by side split screen split view two pages next to each other side page compare",
+  "steps": [
+    {
+      "point": "commandBar.field",
+      "open": "lazySearchInSide",
+      "note": "Type the page to show beside this one, then press Return (next time, press {keys:lazySearchInSide}).",
+      "until": "sidePage.filled"
+    }
+  ],
+  "done": "The Side page button in the top bar shows or hides it.",
+  "doItForMe": "Open a page beside this one"
+}

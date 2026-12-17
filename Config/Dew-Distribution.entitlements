@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The released app's (release packaging gives it the profile): Dew.entitlements plus what its Developer ID
+     provisioning profile authorizes, which gives it the data-protection Keychain: its own group for sessions, auto mode's
+     seal and Hindsight's keys, and Dew's shared group for saved passwords and cards (shared with the iOS app
+     and synced through iCloud Keychain), and the group for iCloud Keychain's copy of encrypted sync's key (never the AutoFill extension's); and Apple's browser passkey capability, with which Chromium
+     offers this Mac's passkeys (Apple Passwords and other providers) through macOS's sheet. Never for a build without that profile: macOS refuses to start
+     an app that claims these without one, so dev and test builds keep Dew.entitlements (and the mock Keychain). -->
+<dict>
+	<key>com.apple.security.cs.allow-jit</key><true/>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+	<key>com.apple.security.cs.disable-library-validation</key><true/>
+	<key>com.apple.security.device.camera</key><true/>
+	<key>com.apple.security.device.audio-input</key><true/>
+	<key>com.apple.security.personal-information.location</key><true/>
+	<key>com.apple.application-identifier</key><string>KCPV2SWSWP.com.dewbrowser.macos</string>
+	<key>com.apple.developer.team-identifier</key><string>KCPV2SWSWP</string>
+	<key>com.apple.developer.web-browser.public-key-credential</key><true/>
+	<key>keychain-access-groups</key><array><string>KCPV2SWSWP.com.dewbrowser.macos</string><string>KCPV2SWSWP.com.dewbrowser.shared</string><string>KCPV2SWSWP.com.dewbrowser.sync</string></array>
+</dict>
+</plist>

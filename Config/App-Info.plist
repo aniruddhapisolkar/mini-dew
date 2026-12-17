@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>DewE2EHiddenDisplayVersion</key>
+	<string>$(DEW_E2E_CONDITION)</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleDisplayName</key><string>$(PRODUCT_NAME)</string>
+	<!-- The standard About panel's copyright line. -->
+	<key>NSHumanReadableCopyright</key><string>© 2026 Computer Agent Labs, Inc.</string>
+	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>LSEnvironment</key><dict><key>MallocNanoZone</key><string>0</string></dict>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>NSPrincipalClass</key><string>DewApplication</string>
+	<!-- The Dock tile while Dew is closed: the picked app icon (Sources/DewDockTile). -->
+	<key>NSDockTilePlugIn</key><string>DewDockTile.docktileplugin</string>
+	<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+	<!-- AppleScript (Sources/DewApp/Resources/Dew.sdef). -->
+	<key>NSAppleScriptEnabled</key><true/>
+	<key>OSAScriptingDefinition</key><string>Dew.sdef</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<!-- WebKit pages (WebKit routing) load http:// too: without it App Transport Security refuses a site's
+	     plain-http first hop before its redirect to https. Dew's own requests keep ATS. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+	</dict>
+	<key>NSCameraUsageDescription</key><string>Websites you visit in Dew can ask to use your camera.</string>
+	<key>NSMicrophoneUsageDescription</key><string>Websites you visit in Dew can ask to use your microphone.</string>
+	<key>NSLocationUsageDescription</key><string>Websites you visit in Dew can ask for your location.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Websites you visit in Dew can ask for your location.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Your phone uses Bluetooth to sign you in with a passkey, and websites you visit in Dew can ask to connect to Bluetooth devices.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Websites you visit in Dew can connect to devices on your local network, for example for video calls.</string>
+	<!-- Dew's server and Apple's web sign-in on it (Config/Backend.xcconfig): empty in a build without a server. -->
+	<key>DewServerURL</key><string>$(DEW_SERVER_URL)</string>
+	<key>DewAppleServicesID</key><string>$(DEW_APPLE_SERVICES_ID)</string>
+	<key>DewAppleRedirectURL</key><string>$(DEW_APPLE_REDIRECT_URL)</string>
+	<key>DewAppleBrowserReturnURL</key><string>$(DEW_APPLE_BROWSER_RETURN_URL)</string>
+	<!-- Usage stats' PostHog project (Config/Backend.xcconfig): empty in a build without one, which sends nothing. -->
+	<key>DewPostHogKey</key><string>$(DEW_POSTHOG_KEY)</string>
+	<!-- YES when the build has Private/: launch checks it found the private side (PrivateExpected). -->
+	<key>DewPrivateExpected</key><string>$(DEW_PRIVATE_EXPECTED)</string>
+	<key>DewBuildCommit</key><string>$(DEW_BUILD_COMMIT)</string>
+	<!-- A published build's label ("0.0.158.3": the third build of 0.0.158), shown in About; empty in local builds. -->
+	<key>DewReleaseLabel</key><string>$(DEW_RELEASE_LABEL)</string>
+	<!-- The Classic sidebar switch's title, when a build gives it another (published builds); empty: "Classic sidebar". -->
+	<key>DewClassicSidebarTitle</key><string>$(DEW_CLASSIC_SIDEBAR_TITLE)</string>
+	<!-- Sparkle (AppUpdater): empty feed and key in local builds, which never check. -->
+	<key>SUFeedURL</key><string>$(DEW_UPDATE_FEED_URL)</string>
+	<key>SUPublicEDKey</key><string>$(DEW_UPDATE_PUBLIC_KEY)</string>
+	<!-- Settings › General "Nightly updates" (NightlyUpdates): the beta feed; empty means no switch. -->
+	<key>DewBetaFeedURL</key><string>$(DEW_UPDATE_BETA_FEED_URL)</string>
+	<!-- An Intel Mac's stable and beta feeds (UpdateFeeds), read instead of the two above; empty: those two everywhere. -->
+	<key>DewFeedURLX86_64</key><string>$(DEW_UPDATE_FEED_URL_X86_64)</string>
+	<key>DewBetaFeedURLX86_64</key><string>$(DEW_UPDATE_BETA_FEED_URL_X86_64)</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUAllowsAutomaticUpdates</key><true/>
+	<key>SUAutomaticallyUpdate</key><true/>
+	<key>SUScheduledCheckInterval</key><integer>3600</integer>
+	<key>SUVerifyUpdateBeforeExtraction</key><true/>
+	<key>SURequireSignedFeed</key><true/>
+	<key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+	<key>NSDesktopFolderUsageDescription</key><string>Dew reads folders here that you choose.</string>
+	<key>NSDocumentsFolderUsageDescription</key><string>Dew reads folders here that you choose.</string>
+	<key>NSDownloadsFolderUsageDescription</key><string>Dew saves your downloads here.</string>
+	<key>NSAudioCaptureUsageDescription</key><string>Websites you visit in Dew can ask to capture system audio while screen sharing.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>Web site URL</string>
+			<key>CFBundleURLSchemes</key><array><string>http</string><string>https</string></array>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key><string>HTML document</string>
+			<key>CFBundleTypeRole</key><string>Viewer</string>
+			<key>LSItemContentTypes</key><array><string>public.html</string><string>public.xhtml</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>

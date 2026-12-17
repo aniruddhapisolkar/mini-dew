@@ -1,0 +1,7 @@
+{
+  "images" : [
+    { "filename" : "agent-claude.png", "idiom" : "universal", "scale" : "1x" },
+    { "filename" : "agent-claude@2x.png", "idiom" : "universal", "scale" : "2x" }
+  ],
+  "info" : { "author" : "xcode", "version" : 1 }
+}

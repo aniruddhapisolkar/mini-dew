@@ -1,0 +1,4 @@
+# Favorites
+keywords: favorite favorites favourite star tiles top sidebar sites one click every workspace applet applets pinned pages before add remove more rows limit how many
+
+Favorites are sites at the top of the sidebar, the same in every workspace, one click away: up to 6, in two rows of three. To have more, ask Dew Agent for more rows of favorites, one row at a time, up to ten rows (30 favorites). Fewer rows never remove a favorite. [[command:addFavorite]] adds a site, [[command:addPageToFavorites]] adds the page in front, and dragging a page onto them adds it too; dragging a favorite onto the page list, or right-clicking it and choosing Remove from Favorites, makes it a page of the workspace again. A workspace on its own profile has its own favorites. Favorites were called pinned pages before; what's called pinned pages now are the pages kept above the line in each workspace (see Pinned pages).

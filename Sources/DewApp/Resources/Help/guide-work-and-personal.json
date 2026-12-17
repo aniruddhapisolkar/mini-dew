@@ -1,0 +1,10 @@
+{
+  "id": "work-and-personal",
+  "title": "Work and personal apart",
+  "keywords": "profile profiles work personal two accounts separate logins cookies different gmail account logged in twice",
+  "steps": [
+    { "point": "workspaceSettings.profile", "open": "editWorkspaceSettings", "note": "Put this workspace on another profile: its logins and cookies stay apart from your other workspaces.", "until": "workspace.profileChanged" }
+  ],
+  "done": "Pages in this workspace now use that profile's logins.",
+  "notInIncognito": true
+}

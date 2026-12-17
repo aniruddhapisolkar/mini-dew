@@ -1,0 +1,438 @@
+name: Dew
+
+options:
+  # 2.46 adds Icon Composer's .icon folders (Sources/DewApp/Resources/AppIcon*.icon) as icons; older versions copy their
+  # insides into the app as loose files, and with two icons the build fails on duplicate outputs.
+  minimumXcodeGenVersion: 2.46.0
+  bundleIdPrefix: com.dewbrowser.macos
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  indentWidth: 2
+  tabWidth: 2
+  usesTabs: false
+  groupOrdering:
+    - order: [Sources, Config]
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    # Name of the built app (bundle, menu bar, Dock, privacy lists). The executable (EXECUTABLE_NAME) and the helpers'
+    # names go together: CEF locates the helpers as "<executable> Helper (…).app".
+    DEW_APP_NAME: "Dew"
+    # Local builds: "Development", no update feed. Published builds set MARKETING_VERSION=X.Y.Z,
+    # CURRENT_PROJECT_VERSION=<build counter>, DEW_UPDATE_FEED_URL, DEW_UPDATE_PUBLIC_KEY, DEW_BUILD_COMMIT,
+    # DEW_UPDATE_BETA_FEED_URL (the nightly feed behind Settings › General "Nightly updates"; empty: no switch),
+    # DEW_UPDATE_FEED_URL_X86_64 and DEW_UPDATE_BETA_FEED_URL_X86_64 (Intel's stable and nightly feeds, which an Intel Mac
+    # reads instead of those two; empty: every Mac reads those two),
+    # DEW_RELEASE_LABEL (the build's version and attempt, "0.0.158.3", which About shows; empty: the version alone) and
+    # DEW_CLASSIC_SIDEBAR_TITLE, the Classic sidebar switch's title (empty: "Classic sidebar").
+    MARKETING_VERSION: "0.0.0"
+    CURRENT_PROJECT_VERSION: "0"
+    DEW_UPDATE_FEED_URL: ""
+    DEW_UPDATE_PUBLIC_KEY: ""
+    DEW_UPDATE_BETA_FEED_URL: ""
+    DEW_UPDATE_FEED_URL_X86_64: ""
+    DEW_UPDATE_BETA_FEED_URL_X86_64: ""
+    DEW_BUILD_COMMIT: ""
+    DEW_RELEASE_LABEL: ""
+    DEW_CLASSIC_SIDEBAR_TITLE: ""
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MACOSX_DEPLOYMENT_TARGET: "15.0"
+    # Which Macs the build runs on: DEW_ARCH is arm64 (the default: Apple silicon, as fast to build as ever), x86_64
+    # (Intel) or universal (both, what releases ship). It picks the slices and the engine: ThirdParty/cef/current is
+    # the arm64 engine, current-x86_64 and current-universal the others (scripts/bootstrap-cef.sh --arch). `make build
+    # ARCH=x86_64` passes it, into a DerivedData of its own.
+    DEW_ARCH: arm64
+    DEW_ARCHS_arm64: arm64
+    DEW_ARCHS_x86_64: x86_64
+    DEW_ARCHS_universal: arm64 x86_64
+    DEW_CEF_LINK_arm64: current
+    DEW_CEF_LINK_x86_64: current-x86_64
+    DEW_CEF_LINK_universal: current-universal
+    DEW_ONLY_ACTIVE_ARCH_arm64: YES
+    DEW_ONLY_ACTIVE_ARCH_x86_64: NO
+    DEW_ONLY_ACTIVE_ARCH_universal: NO
+    ARCHS: $(DEW_ARCHS_$(DEW_ARCH))
+    ONLY_ACTIVE_ARCH: $(DEW_ONLY_ACTIVE_ARCH_$(DEW_ARCH))
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    DEAD_CODE_STRIPPING: YES
+    CLANG_CXX_LANGUAGE_STANDARD: c++20
+    CLANG_CXX_LIBRARY: libc++
+    CEF_ROOT: $(SRCROOT)/ThirdParty/cef/$(DEW_CEF_LINK_$(DEW_ARCH))
+    # Dew's glass is our own in every build (MaxGlass.swift). The developer-only lab (`make build GLASS=lab`) sets this to
+    # DEW_MAX_GLASS_LAB (its switches and Apple's-glass arm for benchmarks); empty for the product.
+    DEW_GLASS_CONDITION: ""
+    # Release strips our binaries; each one's dSYM is written first (DEBUG_INFORMATION_FORMAT = dwarf-with-dsym).
+    DEW_STRIP_Release: YES
+    DEPLOYMENT_POSTPROCESSING: $(DEW_STRIP_$(CONFIGURATION))
+    STRIP_INSTALLED_PRODUCT: YES
+    COPY_PHASE_STRIP: NO
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    ASSETCATALOG_COMPILER_OPTIMIZATION: space
+  configs:
+    Debug:
+      SWIFT_OPTIMIZATION_LEVEL: -Onone
+    Release:
+      SWIFT_OPTIMIZATION_LEVEL: -O
+      SWIFT_COMPILATION_MODE: wholemodule
+      DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+
+packages:
+  # GRDB built on SQLCipher (Hindsight's file is encrypted): Zetetic's managed fork, GRDB's own SQLCipher recipe on each
+  # GRDB release. Same product and module (GRDB). The app's database opens with no key and stays a plain SQLite file. No
+  # target may link the system's SQLite (-lsqlite3, `import SQLite3`) beside it. Pinned exactly (Package.resolved isn't
+    # kept separately for crash reports.
+  GRDB:
+    url: https://github.com/sqlcipher/GRDB.swift
+    exactVersion: "7.12.0"
+  # GRDB's SQLite, through the fork's own dependency; listed to pin it.
+  SQLCipher:
+    url: https://github.com/sqlcipher/SQLCipher.swift
+    exactVersion: "4.20.0"
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: "2.10.0"
+  # Convex Swift republished with a universal (arm64 + x86_64) macOS library: docs/dependencies.md, "Convex Swift".
+  ConvexMobile:
+    url: https://github.com/computer-agent-labs/convex-swift
+    exactVersion: "0.8.2-universal.1"
+
+targetTemplates:
+  CEFHelper:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/Helper
+    settings:
+      base:
+        HEADER_SEARCH_PATHS: $(CEF_ROOT)
+        FRAMEWORK_SEARCH_PATHS: $(CEF_ROOT)/Release
+        OTHER_LDFLAGS:
+          - $(CEF_ROOT)/build/libcef_dll_wrapper/libcef_dll_wrapper.a
+          - -Xlinker
+          - -needed_framework
+          - -Xlinker
+          - '"Chromium Embedded Framework"'
+          - -Wl,-headerpad_max_install_names
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "CEF_USE_SANDBOX=1", "NDEBUG=1"]
+        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-fno-rtti", "-fno-exceptions", "-Wno-comma", "-Wno-shorten-64-to-32"]
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        CLANG_ENABLE_OBJC_ARC: YES
+        # Config/Helper-Info.plist's NSUserNotificationAlertStyle: macOS's default style for the notifications a helper
+        # posts. Only the Alerts helper posts any (below).
+        DEW_HELPER_NOTIFICATION_STYLE: banner
+        ENABLE_DEBUG_DYLIB: NO
+
+targets:
+  DewCore:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/DewCore
+      - path: Sources/DewShared
+      # private-begin: Private/ is the private repository's own code (docs/public-repo.md); a tree without it skips these.
+      - path: Private/Sources/DewCore
+        optional: true
+      - path: Private/Sources/DewShared
+        optional: true
+      # private-end
+    dependencies:
+      - package: GRDB
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.core
+        SKIP_INSTALL: YES
+        STRIP_STYLE: non-global  # keeps what Dew and DewEngine link
+        DEFINES_MODULE: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(DEW_GLASS_CONDITION)
+
+  DewEngine:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/DewEngine
+        excludes: ["Internal/**"]
+      # C++/CEF implementation headers: never part of the framework's public interface.
+      - path: Sources/DewEngine/Internal
+        headerVisibility: project
+    dependencies:
+      - target: DewCore
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.engine
+        SKIP_INSTALL: YES
+        STRIP_STYLE: non-global  # keeps what Dew links
+        DEFINES_MODULE: YES
+        HEADER_SEARCH_PATHS: $(CEF_ROOT)
+        OTHER_LDFLAGS: $(CEF_ROOT)/build/libcef_dll_wrapper/libcef_dll_wrapper.a
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "NDEBUG=1"]
+        OTHER_CPLUSPLUSFLAGS: ["$(inherited)", "-fno-rtti", "-fno-exceptions", "-Wno-comma", "-Wno-shorten-64-to-32"]
+        CLANG_ENABLE_OBJC_ARC: YES
+
+  DewSync:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/DewSync
+    dependencies:
+      - target: DewCore
+      - package: ConvexMobile
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.sync
+        SKIP_INSTALL: YES
+        STRIP_STYLE: non-global  # keeps @objc DewSyncDoorbellFactory for Bundle.load()
+        DEFINES_MODULE: YES
+        UNEXPORTED_SYMBOLS_FILE: Config/DewSync-unexported.txt
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks", "@loader_path/../../.."]
+
+  DewUpdates:
+    type: framework
+    platform: macOS
+    sources:
+      - path: Sources/DewUpdates
+    dependencies:
+      - target: DewCore
+      - package: Sparkle
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.updates
+        SKIP_INSTALL: YES
+        STRIP_STYLE: non-global  # keeps @objc DewUpdatesFactory for Bundle.load()
+        DEFINES_MODULE: YES
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks", "@loader_path/../../.."]
+
+  Dew:
+    type: application
+    platform: macOS
+    configFiles:
+      Debug: Config/App.xcconfig
+      Release: Config/App.xcconfig
+    sources:
+      - path: Sources/DewApp
+      # private-begin: Private/ is the private repository's own code (docs/public-repo.md); a tree without it skips these.
+      - path: Private/Sources/DewApp
+        optional: true
+      # private-end
+    dependencies:
+      - target: DewCore
+        embed: true
+      - target: DewEngine
+        embed: true
+      # Loaded lazily via Bundle.load() (`ConvexDoorbell.start`, `AppUpdater` / `NewerEngineGuard`) so pre-main dyld
+      # never maps static libconvexmobile.a, Sparkle, or ServiceManagement.
+      - target: DewSync
+        embed: true
+        link: false
+      - target: DewUpdates
+        embed: true
+        link: false
+      # SQLCipher, GRDB's SQLite: a dynamic framework from GRDB's package, linked by DewCore. Xcode embeds a package's
+      # framework only in a target that depends on the package itself, and GRDB in the app too would be a second copy of
+      # GRDB, so the app takes the built framework here. It links it too: at -O the app's own GRDB calls (`Int.fetchOne`
+      # and the like, in the harness's suites and the app) are specialized into direct `sqlite3_*` calls in the app's
+      # object files, and without the link those don't resolve. The same one copy DewCore already loads before main().
+      - framework: SQLCipher.framework
+        implicit: true
+        embed: true
+      # Sparkle: dynamic binary XCFramework linked by DewUpdates (not Dew). Embedded without linking so Dew never maps
+      # Sparkle before main().
+      - framework: Sparkle.framework
+        implicit: true
+        embed: true
+        link: false
+      - target: Dew Helper
+        embed: false
+      - target: Dew Helper (GPU)
+        embed: false
+      - target: Dew Helper (Renderer)
+        embed: false
+      - target: Dew Helper (Plugin)
+        embed: false
+      - target: Dew Helper (Alerts)
+        embed: false
+      # The `dew` command line tool, copied to Contents/Helpers by scripts/embed-cef.sh.
+      - target: DewCLI
+        embed: false
+      # The Dock tile plug-in, copied to Contents/PlugIns by scripts/embed-cef.sh.
+      - target: DewDockTile
+        embed: false
+    settings:
+      base:
+        PRODUCT_NAME: $(DEW_APP_NAME)
+        EXECUTABLE_NAME: Dew
+        PRODUCT_MODULE_NAME: Dew
+        PRODUCT_BUNDLE_IDENTIFIER: $(DEW_BUNDLE_ID)
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) $(DEW_GLASS_CONDITION)
+        INFOPLIST_FILE: Config/App-Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: Config/Dew.entitlements
+        # Dev builds wear the Game Boy dev icon, AppIconDev; published ones the real AppIcon. It
+        # goes by the build counter: every local build keeps CURRENT_PROJECT_VERSION 0, and the update publisher
+        # always sets its own counter (1 and up), so a published build can't come out with the dev icon even when the
+        # publisher's code is older than this line.
+        DEW_APP_ICON_FOR_BUILD_0: AppIconDev
+        ASSETCATALOG_COMPILER_APPICON_NAME: "$(DEW_APP_ICON_FOR_BUILD_$(CURRENT_PROJECT_VERSION):default=AppIcon)"
+        LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
+        VALIDATE_PRODUCT: NO
+    # A build over an app that put the picked icon on its own bundle for Finder (`AppIconController`, `Icon\r` and the
+    # bundle's Finder info) would fail to sign: codesign takes no Finder info on a bundle. The picture goes first; the
+    # app puts it back at its next launch.
+    preBuildScripts:
+      - name: Clear the app's Finder icon
+        basedOnDependencyAnalysis: false
+        script: |
+          app="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+          [ -d "$app" ] || exit 0
+          rm -f "$app/$(printf 'Icon\r')"
+          xattr -d com.apple.FinderInfo "$app" 2>/dev/null || true
+    # DewAppVariant = appkit: older release tooling signs a build only when its Info.plist carries this mark; nothing
+    # else reads it. It goes once that tooling no longer runs. Run after the Info.plist is written and before the app is
+    # signed, so the signature covers it.
+    postBuildScripts:
+      - name: AppKit variant mark
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"
+        script: |
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Delete :DewAppVariant" "$plist" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :DewAppVariant string appkit" "$plist"
+      # Published builds (a build counter above 0) take `dew://` links from other apps, of which Dew answers only a
+      # report's Open in Dew button (`dew://report/<code>`, AppDelegate.open). Dev builds leave the scheme out, so a
+      # developer's copies never take someone's link.
+      - name: Dew link scheme
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"
+        script: |
+          "$SRCROOT/scripts/url-scheme.sh" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+
+  # Dew's Dock tile while Dew is closed (Sources/DewDockTile): the Dock loads it from Contents/PlugIns (the app's
+  # NSDockTilePlugIn) into a helper process of its own, so it's AppKit and Foundation only, none of the app's code.
+  # scripts/embed-cef.sh copies it in and signs it before the app; packaging signs it as the app's other nested code.
+  DewDockTile:
+    type: bundle
+    platform: macOS
+    sources:
+      - path: Sources/DewDockTile
+    settings:
+      base:
+        PRODUCT_NAME: DewDockTile
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.docktile
+        WRAPPER_EXTENSION: docktileplugin
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: DewDockTilePlugIn
+        SKIP_INSTALL: YES
+
+  Dew Helper:
+    templates: [CEFHelper]
+    settings:
+      base:
+        PRODUCT_NAME: Dew Helper
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.helper
+        INFOPLIST_FILE: Config/Helper-Info.plist
+  Dew Helper (GPU):
+    templates: [CEFHelper]
+    settings:
+      base:
+        PRODUCT_NAME: Dew Helper (GPU)
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.helper.gpu
+        INFOPLIST_FILE: Config/Helper-Info.plist
+  Dew Helper (Renderer):
+    templates: [CEFHelper]
+    settings:
+      base:
+        PRODUCT_NAME: Dew Helper (Renderer)
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.helper.renderer
+        INFOPLIST_FILE: Config/Helper-Info.plist
+  Dew Helper (Plugin):
+    templates: [CEFHelper]
+    settings:
+      base:
+        PRODUCT_NAME: Dew Helper (Plugin)
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.helper.plugin
+        INFOPLIST_FILE: Config/Helper-Info.plist
+  Dew Helper (Alerts):
+    templates: [CEFHelper]
+    settings:
+      base:
+        PRODUCT_NAME: Dew Helper (Alerts)
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.helper.alerts
+        INFOPLIST_FILE: Config/Helper-Info.plist
+        # Chromium shows a site's notifications that stay until dismissed (`requireInteraction`) and progress ones
+        # through this helper (the rest come from Dew itself, as banners): they default to Alerts, which stay on
+        # screen. People can change the style in System Settings › Notifications.
+        DEW_HELPER_NOTIFICATION_STYLE: alert
+
+  # `dew`: drives a running Dew from the command line. Foundation and AppKit only, so it starts at once and runs from a
+  # link on the PATH; it shares only the wire format with the app. The target isn't called `dew`: Xcode keeps a target's
+  # intermediates under its name, and `dew` and `Dew` are one folder on a case-insensitive disk.
+  DewCLI:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/DewCLI
+      - path: Sources/DewShared
+      # private-begin: Private/ is the private repository's own code (docs/public-repo.md); a tree without it skips these.
+      - path: Private/Sources/DewCLI
+        optional: true
+      - path: Private/Sources/DewShared
+        optional: true
+      # private-end
+    settings:
+      base:
+        PRODUCT_NAME: dew
+        PRODUCT_MODULE_NAME: DewCLI
+        PRODUCT_BUNDLE_IDENTIFIER: com.dewbrowser.macos.dew
+        SKIP_INSTALL: YES
+
+aggregateTargets:
+  Dew Package:
+    targets: [Dew, DewDockTile]
+    buildScripts:
+      # Dew's Acknowledgements page (dew://acknowledgements): the licenses of what ships, read at every build from the
+      # CEF it links, the resolved Swift packages and Licenses (scripts/generate-acknowledgements.py). Before
+      # the embed, which signs the app. A missing notice fails the build.
+      - name: Acknowledgements
+        basedOnDependencyAnalysis: false
+        script: |
+          python3 "$SRCROOT/scripts/generate-acknowledgements.py" --cef "$CEF_ROOT" \
+            --packages "${DEW_SOURCE_PACKAGES:-${BUILD_DIR%/Build/Products}/SourcePackages}" \
+            --out "$BUILT_PRODUCTS_DIR/${DEW_APP_NAME:-Dew}.app/Contents/Resources/Acknowledgements.deflate"
+      - name: Embed CEF framework and helpers
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/embed-cef.sh"
+      # macOS keeps an app's Finder and Dock icon cached by its path and only looks again when the bundle's date
+      # changes; a rebuild alone keeps the old one, so a checkout that built Dew's own icon would go on showing it
+      # after switching to the dev icon (and back). Touching the bundle makes macOS read the new one.
+      - name: Refresh the app's Finder and Dock icon
+        basedOnDependencyAnalysis: false
+        script: |
+          touch -c "$BUILT_PRODUCTS_DIR/${DEW_APP_NAME:-Dew}.app"
+
+schemes:
+  Dew:
+    build:
+      targets:
+        Dew Package: all
+        Dew: all
+        DewDockTile: all
+    run:
+      config: Debug
+      executable: Dew

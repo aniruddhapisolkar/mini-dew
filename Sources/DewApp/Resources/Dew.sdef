@@ -1,0 +1,332 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<!--
+  Dew's AppleScript dictionary. Chrome's terms and four-character codes wherever Chrome has the term, so a script
+  written for any Chromium browser works with the app's name changed; Arc's terms (spaces, focus, select, location) with
+  Arc's codes; Dew's own after. The classes are in Sources/DewApp/Scripting.
+-->
+<dictionary title="Dew Terminology">
+
+  <suite name="Standard Suite" code="core" description="Common classes and commands for all applications.">
+
+    <class name="application" code="capp" description="Dew.">
+      <cocoa class="DewApplication"/>
+      <element description="The browser windows, front to back." type="window">
+        <cocoa key="scriptWindows"/>
+      </element>
+      <property name="name" code="pnam" description="The name of the application." type="text" access="r"/>
+      <property name="frontmost" code="pisf" description="Is Dew the frontmost (active) application?" type="boolean" access="r">
+        <cocoa key="isActive"/>
+      </property>
+      <property name="version" code="vers" description="The version of the application." type="text" access="r"/>
+      <responds-to command="open">
+        <cocoa method="handleOpenScriptCommand:"/>
+      </responds-to>
+      <responds-to command="quit">
+        <cocoa method="handleQuitScriptCommand:"/>
+      </responds-to>
+    </class>
+
+    <class name="window" code="cwin" description="A browser window. It shows one workspace at a time.">
+      <cocoa class="DewScriptWindow"/>
+      <element description="The pages of the workspace the window shows, in sidebar order." type="tab">
+        <cocoa key="tabs"/>
+      </element>
+      <element description="Every workspace (or space): focus one to show it in this window." type="workspace">
+        <cocoa key="workspaces"/>
+      </element>
+      <property name="name" code="pnam" description="The title of the window: its workspace&apos;s." type="text" access="r">
+        <cocoa key="title"/>
+      </property>
+      <property name="id" code="ID  " description="The unique identifier of the window, a number as text." type="text" access="r">
+        <cocoa key="uniqueID"/>
+      </property>
+      <property name="properties" code="pALL" description="All of its properties, as a record." type="record" access="r">
+        <cocoa key="scriptingProperties"/>
+      </property>
+      <property name="index" code="pidx" description="The index of the window, front to back. Set it to 1 to bring the window forward." type="integer">
+        <cocoa key="orderedIndex"/>
+      </property>
+      <property name="bounds" code="pbnd" description="The bounding rectangle of the window." type="rectangle">
+        <cocoa key="boundsAsQDRect"/>
+      </property>
+      <property name="closeable" code="hclb" description="Whether the window has a close button." type="boolean" access="r">
+        <cocoa key="hasCloseBox"/>
+      </property>
+      <property name="minimizable" code="ismn" description="Whether the window can be minimized." type="boolean" access="r">
+        <cocoa key="isMiniaturizable"/>
+      </property>
+      <property name="minimized" code="pmnd" description="Whether the window is minimized." type="boolean">
+        <cocoa key="isMiniaturized"/>
+      </property>
+      <property name="resizable" code="prsz" description="Whether the window can be resized." type="boolean" access="r">
+        <cocoa key="isResizable"/>
+      </property>
+      <property name="visible" code="pvis" description="Whether the window is on screen." type="boolean">
+        <cocoa key="isVisible"/>
+      </property>
+      <property name="zoomable" code="iszm" description="Whether the window can be zoomed." type="boolean" access="r">
+        <cocoa key="isZoomable"/>
+      </property>
+      <property name="zoomed" code="pzum" description="Whether the window is zoomed." type="boolean">
+        <cocoa key="isZoomed"/>
+      </property>
+      <property name="active tab" code="acTa" description="The main page in the window. Set it to go to another page." type="tab">
+        <cocoa key="activeTab"/>
+      </property>
+      <property name="active tab index" code="acTI" description="The index of the main page among the window&apos;s tabs. Set it to go to another." type="integer">
+        <cocoa key="activeTabIndex"/>
+      </property>
+      <property name="mode" code="mode" description="&apos;normal&apos;, or &apos;incognito&apos; while the window shows a private workspace. Set it only when making a window." type="text">
+        <cocoa key="mode"/>
+      </property>
+      <responds-to command="close">
+        <cocoa method="handlesCloseScriptCommand:"/>
+      </responds-to>
+    </class>
+
+    <command name="open" code="aevtodoc" description="Open a file.">
+      <direct-parameter description="The file(s) to be opened.">
+        <type type="file" list="yes"/>
+      </direct-parameter>
+    </command>
+
+    <command name="close" code="coreclos" description="Close a window, or close a page (as its ✕ does: Undo brings it back).">
+      <cocoa class="NSCloseCommand"/>
+      <direct-parameter description="The window(s) or tab(s) to close." type="specifier"/>
+    </command>
+
+    <command name="quit" code="aevtquit" description="Quit Dew.">
+      <cocoa class="NSQuitCommand"/>
+    </command>
+
+    <command name="count" code="corecnte" description="Return the number of elements of a particular class within an object.">
+      <cocoa class="NSCountCommand"/>
+      <direct-parameter description="The object whose elements are to be counted." type="specifier"/>
+      <parameter name="each" code="kocl" description="The class of objects to be counted." type="type" optional="yes">
+        <cocoa key="ObjectClass"/>
+      </parameter>
+      <result description="The number of elements." type="integer"/>
+    </command>
+
+    <command name="exists" code="coredoex" description="Verify that an object exists.">
+      <cocoa class="NSExistsCommand"/>
+      <direct-parameter description="The object in question." type="any"/>
+      <result description="True if it exists, false if not." type="boolean"/>
+    </command>
+
+    <command name="make" code="corecrel" description="Make a new tab, window or workspace.">
+      <cocoa class="NSCreateCommand"/>
+      <parameter name="new" code="kocl" description="The class of the new object: tab, window or workspace." type="type">
+        <cocoa key="ObjectClass"/>
+      </parameter>
+      <parameter name="at" code="insh" description="Where: a window&apos;s tabs, or a workspace. Without it, a tab opens in the front window." type="location specifier" optional="yes">
+        <cocoa key="Location"/>
+      </parameter>
+      <parameter name="with properties" code="prdt" description="The initial values for properties of the object (a tab&apos;s URL, a window&apos;s mode, a workspace&apos;s title and icon)." type="record" optional="yes">
+        <cocoa key="KeyDictionary"/>
+      </parameter>
+      <result description="The new object." type="specifier"/>
+    </command>
+
+  </suite>
+
+  <suite name="Browser Suite" code="CrSu" description="Pages and the commands Chrome-family browsers share: scripts written for any Chromium browser work with Dew.">
+
+    <class-extension extends="application" description="Dew.">
+      <cocoa class="DewApplication"/>
+      <element description="Every page, in every workspace. Make one here to open it in the front window." type="tab">
+        <cocoa key="scriptTabs"/>
+      </element>
+    </class-extension>
+
+    <class name="tab" code="CrTb" description="A page.">
+      <cocoa class="DewScriptTab"/>
+      <property name="id" code="ID  " description="The page&apos;s unique identifier: the same id the dew command prints." type="text" access="r">
+        <cocoa key="uniqueID"/>
+      </property>
+      <property name="properties" code="pALL" description="All of its properties, as a record." type="record" access="r">
+        <cocoa key="scriptingProperties"/>
+      </property>
+      <property name="title" code="pnam" description="The page&apos;s title, as the sidebar shows it." type="text" access="r">
+        <cocoa key="title"/>
+        <synonym name="name"/>
+      </property>
+      <property name="URL" code="URL " description="The page&apos;s address. Set it to go somewhere else (text that isn&apos;t an address is searched for)." type="text"/>
+      <property name="loading" code="ldng" description="Is the page loading?" type="boolean" access="r"/>
+      <responds-to command="go back">
+        <cocoa method="handlesGoBackScriptCommand:"/>
+      </responds-to>
+      <responds-to command="go forward">
+        <cocoa method="handlesGoForwardScriptCommand:"/>
+      </responds-to>
+      <responds-to command="reload">
+        <cocoa method="handlesReloadScriptCommand:"/>
+      </responds-to>
+      <responds-to command="stop">
+        <cocoa method="handlesStopScriptCommand:"/>
+      </responds-to>
+      <responds-to command="close">
+        <cocoa method="handlesCloseScriptCommand:"/>
+      </responds-to>
+      <responds-to command="select">
+        <cocoa method="handlesSelectScriptCommand:"/>
+      </responds-to>
+      <responds-to command="execute">
+        <cocoa method="handlesExecuteJavascriptScriptCommand:"/>
+      </responds-to>
+    </class>
+
+    <command name="reload" code="CrSuRlod" description="Reload a page.">
+      <direct-parameter description="The tab to reload." type="specifier"/>
+    </command>
+
+    <command name="go back" code="CrSuBack" description="Go back (if possible).">
+      <direct-parameter description="The tab to go back in." type="specifier"/>
+    </command>
+
+    <command name="go forward" code="CrSuFwd " description="Go forward (if possible).">
+      <direct-parameter description="The tab to go forward in." type="specifier"/>
+    </command>
+
+    <command name="stop" code="CrSustop" description="Stop the page from loading.">
+      <direct-parameter description="The tab to stop." type="specifier"/>
+    </command>
+
+    <command name="execute" code="CrSuExJa" description="Run JavaScript in a page and return its result (a promise&apos;s, once it settles); in several pages (every tab of window 1), a list of their results. As agents are: only with Settings › AI › Let agents control Dew on, and Dew asks you once per site whether the app running the script may read and control it.">
+      <cocoa class="DewExecuteScriptCommand"/>
+      <direct-parameter description="The tab, or tabs, to run it in." type="specifier"/>
+      <parameter name="javascript" code="JvSc" description="The JavaScript to run." type="text">
+        <cocoa key="javascript"/>
+      </parameter>
+      <result description="Its result: text, a number, a boolean, a list, a record, or missing value." type="any"/>
+    </command>
+
+    <command name="select" code="CrSelect" description="Go to a page: its workspace comes forward with it.">
+      <direct-parameter description="The tab to go to." type="specifier"/>
+    </command>
+
+  </suite>
+
+  <suite name="Dew Suite" code="DwSu" description="Workspaces, page states and the command bar&apos;s commands.">
+
+    <class-extension extends="application" description="Dew.">
+      <cocoa class="DewApplication"/>
+      <element description="The workspaces in the sidebar (synonym: spaces)." type="workspace">
+        <cocoa key="scriptWorkspaces"/>
+      </element>
+      <element description="The command bar&apos;s commands." type="command" access="r">
+        <cocoa key="scriptCommands"/>
+      </element>
+    </class-extension>
+
+    <class-extension extends="window" description="A browser window.">
+      <cocoa class="DewScriptWindow"/>
+      <property name="active workspace" code="acSp" description="The workspace the window shows. Set it to show another." type="workspace">
+        <cocoa key="activeWorkspace"/>
+        <synonym name="active space"/>
+      </property>
+      <property name="side tab" code="DwSd" description="The side page, in split view (missing value without one)." type="tab" access="r">
+        <cocoa key="sideTab"/>
+      </property>
+      <property name="incognito" code="inco" description="Whether the window shows a private workspace. Set it only when making a window." type="boolean">
+        <cocoa key="isIncognito"/>
+      </property>
+    </class-extension>
+
+    <class-extension extends="tab" description="A page.">
+      <cocoa class="DewScriptTab"/>
+      <property name="location" code="loca" description="&apos;pinned&apos; for a pinned page, else &apos;unpinned&apos;." type="text" access="r">
+        <cocoa key="location"/>
+      </property>
+      <property name="pinned" code="DwPn" description="Is the page pinned?" type="boolean">
+        <cocoa key="isPinned"/>
+      </property>
+      <property name="side" code="DwSi" description="Is the page shown as the side page, in split view?" type="boolean" access="r">
+        <cocoa key="isSide"/>
+      </property>
+      <property name="mini window" code="DwMw" description="Is the page in a mini-window?" type="boolean" access="r">
+        <cocoa key="isMiniWindow"/>
+      </property>
+      <property name="muted" code="DwMu" description="Is the page&apos;s sound muted?" type="boolean">
+        <cocoa key="isMuted"/>
+      </property>
+      <property name="playing audio" code="DwPa" description="Is the page playing sound?" type="boolean" access="r">
+        <cocoa key="isPlayingAudio"/>
+      </property>
+      <property name="loaded" code="DwLd" description="Is the page in memory? (Dew unloads pages it hasn&apos;t shown for a while.)" type="boolean" access="r">
+        <cocoa key="isLoaded"/>
+      </property>
+      <property name="workspace" code="DwWk" description="The workspace the page is in." type="workspace" access="r">
+        <cocoa key="workspace"/>
+      </property>
+    </class-extension>
+
+    <class name="workspace" code="sPaC" plural="workspaces" description="A workspace (or space, in scripts).">
+      <cocoa class="DewScriptWorkspace"/>
+      <synonym name="space" plural="spaces"/>
+      <element description="The workspace&apos;s pages, in sidebar order." type="tab">
+        <cocoa key="tabs"/>
+      </element>
+      <property name="id" code="ID  " description="The workspace&apos;s unique identifier: the same id the dew command prints." type="text" access="r">
+        <cocoa key="uniqueID"/>
+      </property>
+      <property name="properties" code="pALL" description="All of its properties, as a record." type="record" access="r">
+        <cocoa key="scriptingProperties"/>
+      </property>
+      <property name="title" code="pnam" description="The workspace&apos;s name." type="text">
+        <cocoa key="title"/>
+        <synonym name="name"/>
+      </property>
+      <property name="icon" code="DwIc" description="The workspace&apos;s icon: an emoji, or empty." type="text">
+        <cocoa key="icon"/>
+      </property>
+      <property name="private" code="DwPv" description="Is it a private workspace?" type="boolean" access="r">
+        <cocoa key="isPrivate"/>
+      </property>
+      <property name="temporary" code="DwTm" description="Does it close once its last page goes? (An incognito workspace.)" type="boolean" access="r">
+        <cocoa key="isTemporary"/>
+      </property>
+      <responds-to command="focus">
+        <cocoa method="handlesFocusScriptCommand:"/>
+      </responds-to>
+    </class>
+
+    <class name="command" code="DwCm" plural="commands" description="A command from Dew&apos;s command bar.">
+      <cocoa class="DewScriptCommandItem"/>
+      <property name="id" code="ID  " description="The command&apos;s id, as dew commands lists it." type="text" access="r">
+        <cocoa key="uniqueID"/>
+      </property>
+      <property name="properties" code="pALL" description="All of its properties, as a record." type="record" access="r">
+        <cocoa key="scriptingProperties"/>
+      </property>
+      <property name="name" code="pnam" description="The command&apos;s title in the command bar." type="text" access="r">
+        <cocoa key="title"/>
+      </property>
+      <property name="shortcut" code="DwSc" description="Its keyboard shortcut, if it has one." type="text" access="r">
+        <cocoa key="shortcut"/>
+      </property>
+      <property name="enabled" code="enbl" description="Can it run now?" type="boolean" access="r">
+        <cocoa key="isEnabled"/>
+      </property>
+    </class>
+
+    <command name="focus" code="SpaFocus" description="Show a workspace: in the window it&apos;s told to, else in the front window.">
+      <direct-parameter description="The workspace to show." type="specifier"/>
+    </command>
+
+    <command name="dew" code="DwSuDewC" description="Run a dew command, as the dew command line tool does, and return what it prints: dew {&quot;tabs&quot;, &quot;--all&quot;}, or dew &quot;tabs --all&quot;. As the tool is: only with Settings › AI › Let agents control Dew on, and what reads or controls a page asks you once per site.">
+      <cocoa class="DewToolScriptCommand"/>
+      <direct-parameter description="The command and its words, as a list of text, or one text split as a shell would. --json asks for JSON." type="any"/>
+      <result description="What it printed." type="text"/>
+    </command>
+
+    <command name="run command" code="DwSuRunC" description="Run a command from Dew&apos;s command bar, by its id or its title. Not what only you can run: settings, signing in and out, pasting, Hindsight and your own commands.">
+      <cocoa class="DewRunCommandScriptCommand"/>
+      <direct-parameter description="The command&apos;s id (as name of every command lists them) or its title." type="text"/>
+      <result description="The title of the command that ran." type="text"/>
+    </command>
+
+  </suite>
+
+</dictionary>

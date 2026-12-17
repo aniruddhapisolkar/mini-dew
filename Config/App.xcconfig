@@ -1,0 +1,13 @@
+// The app target's settings (project.yml configFiles).
+#include "Backend.xcconfig"
+
+// The app's bundle id: com.dewbrowser.macos for Release, com.dewbrowser.macos.dev for Debug. A checkout's git-ignored
+// identity.local.xcconfig can give its builds another one, e.g. `DEW_BUNDLE_ID = com.example.dew`, or
+// `DEW_BUNDLE_ID = com.dewbrowser.macos` for a Debug build with the release id (HACKING.md, "Signing and the bundle
+// id"). A copy with any id but the release one keeps its own data folder and settings, uses the mock keychain, a file
+// token store and the in-memory password store, never updates (LaunchOptions.isProductionIdentity), and has its own
+// macOS permissions, saved windows and Spaces binding.
+// Helpers keep their ids: CEF finds them by the executable's name.
+DEW_DEBUG_ID_SUFFIX[config=Debug] = .dev
+DEW_BUNDLE_ID = com.dewbrowser.macos$(DEW_DEBUG_ID_SUFFIX)
+#include? "identity.local.xcconfig"

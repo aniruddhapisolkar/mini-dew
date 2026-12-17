@@ -1,0 +1,6 @@
+# Links from other apps
+keywords: external links other apps default browser mail slack messages waypoints workspace current workspace window shared with me open straight junk drawer sync
+
+While Dew is the default browser (Settings › General), a link opened in another app shows in a mini-window first. [[setting:link-preview]] decides when: Always, only for links that match no waypoint (Links without a rule), or Never. A link that skips the mini-window opens in its workspace, with a toast to move it. The same choice is in Set waypoints… too, above "Other links open in".
+
+Waypoints (Settings › Pages & Links › Set waypoints…) send a site's links to a workspace. Links that match no waypoint go to Junk drawer, unless the person picks another workspace under "Other links open in", at the bottom of the waypoints. Its first choice, Current workspace, sends them to the workspace showing in the Dew window used last, even after that window is closed. When that workspace is incognito, Agents or the Playground, they go to Junk drawer. Only the person sets waypoints and that workspace. With Workspaces & Pages sync on, pages in Junk drawer show on the person's other Macs, a link still being previewed too.

@@ -1,0 +1,3 @@
+# Builds below this version update to it first (an in-between release, Sparkle's `minimumUpdateVersion`): it moves
+# what builds before it kept under Dew Agent's earlier names, which later builds no longer read.
+0.0.220

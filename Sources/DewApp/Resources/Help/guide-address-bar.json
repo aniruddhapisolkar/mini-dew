@@ -1,0 +1,10 @@
+{
+  "id": "address-bar",
+  "title": "Where's the address bar?",
+  "keywords": "address bar url location omnibox type an address go to a site open a website search bar where do i type",
+  "steps": [
+    { "point": "sidebar.newPage", "note": "Instead of an address bar, Dew uses Lazy Search. Click New Page (or press {keys:newPage}) to open it.", "until": "commandBar.open" },
+    { "point": "commandBar.field", "note": "Type an address or a search, then press Return. A site already open shows under Go to; Ask Dew shows under a search.", "until": "page.opened" }
+  ],
+  "done": "Lazy Search also finds open pages, history, and commands."
+}

@@ -1,0 +1,9 @@
+Dew
+Copyright (c) 2026 Computer Agent Labs, Inc.
+
+This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not
+distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Dew's files carry no per-file header: this notice covers every one of them, as the MPL's Exhibit A allows. Software
+from others that Dew includes keeps its own licence: Chromium and CEF, the Swift packages, and the code and data listed
+in Licenses/.

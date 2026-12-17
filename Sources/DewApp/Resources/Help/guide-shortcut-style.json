@@ -1,0 +1,19 @@
+{
+  "id": "shortcut-style",
+  "title": "Chrome's keys or Dew's",
+  "keywords": "shortcuts keyboard keys chrome shortcuts classic traditional modern single key cmd command change shortcut remap",
+  "steps": [
+    {
+      "point": "settings.shortcut-mapping",
+      "open": "showShortcutsSettings",
+      "note": "Modern is friendly to single keys. Classic uses ⌘ keys, as other browsers do. Pick one, or Next.",
+      "until": "setting.changed(shortcut-mapping)"
+    },
+    {
+      "point": "preferences.shortcuts.search",
+      "note": "To change one command's keys, find it here, click its keys and press new ones.",
+      "until": "shortcut.changed"
+    }
+  ],
+  "doItForMe": "Switch the shortcut style"
+}

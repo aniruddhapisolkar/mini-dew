@@ -1,0 +1,21 @@
+{
+  "id": "keep-a-page",
+  "title": "Keep a page",
+  "keywords": "pin pinned page lock locked tab keep a page bookmark always there stays",
+  "steps": [
+    {
+      "point": "tabRow.row.{front}",
+      "note": "Rest the pointer on this page's row.",
+      "until": "shown(tabRow.lock.{front})"
+    },
+    {
+      "point": "tabRow.lock.{front}",
+      "note": "Click the pin. A pinned page stays, keeps its address and comes back to it.",
+      "until": "page.locked",
+      "already": "This page is already pinned: it stays, keeps its address and comes back to it."
+    }
+  ],
+  "done": "Links from pinned pages open in a Peek.",
+  "doItForMe": "Pin this page",
+  "run": "pinMainPage"
+}

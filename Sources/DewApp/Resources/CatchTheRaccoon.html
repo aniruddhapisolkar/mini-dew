@@ -1,0 +1,2181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catch the Raccoon</title>
+<style>
+html,body{margin:0;width:100%;height:100%;background:#0b0e22;overflow:hidden}
+canvas{position:absolute;display:block;background:#0b0e22;outline:none;image-rendering:crisp-edges;image-rendering:pixelated;-webkit-user-select:none;user-select:none}
+#say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<canvas id="board" width="320" height="180" tabindex="0" role="application" aria-label="Catch the Raccoon. A flashlight game: aim with the mouse or the arrows, hold the light on a raccoon, or click or press Space to flash. P pauses."></canvas>
+<div id="say" aria-live="polite"></div>
+<script>
+/* Catch the Raccoon: Dew's no-internet game. One file, no network, no dependencies.
+   Layout of this script: CFG, palette + sprites, font, scene, sim (fixed 1/60 s steps, seeded), render, input, sound, boot. */
+(function(){'use strict';
+const W=320,H=180,TOP=14,HUD=170,GY=128;
+
+/* ---------- tuning: every number the game is balanced with ---------- */
+const CFG={
+  dt:1/60,maxSteps:5,
+  beamR:34,beamRStep:1,beamRMin:15,titleR:34,lightEdge:2,warm:'rgba(255,242,192,.15)',
+  holdTime:.45,drainMul:2,freezeFirst:.2,relight:2.5,eyesShut:.8,
+  flashBox:11,missDim:.4,
+  keySpeed:110,keyAccel:90,keyMax:170,
+  speed:30,boltMul:1.5,climbMul:.85,slideMul:3,carryMul:1.1,leaveSpeed:130,
+  /* every night is harder by the same factor, and things move quicker on it:
+     the raccoons' own clock runs tempo^(night-1) times the player's, up to tempoMax. Everything they do is on that clock:
+     how fast they run, hide, peek, climb, tug and carry, how soon the next one comes, how often a thief sets out. The
+     player's side is not: the light, the hold, the dog's freeze. Night 1 is 1.
+     Every night to lastNight is harder than the one before it: from night lateFrom, where the clock is at tempoMax and
+     already past what a hand can follow, it goes on at tempoLate a night (6 on night 12, 12 on night 20, not the 23 of
+     1.18 all the way); and the finds needed, the raccoons out at once and the light's size go on to night 20 as they
+     went to night 13. Night 21 and every one after it is night 20 again */
+  tempo:1.18,tempoMax:6,tempoLate:1.09,lateFrom:12,lastNight:20,
+  needBase:3,needMax:23,onBase:2,onMax:11,respawn:.8,
+  /* a raccoon run to a side wall (wallX px in, so it is whole on the board) cowers there cornerTime, then darts out
+     along the ground for dartTime, light or no light: it never runs on the spot, and it can be found all the while */
+  wallX:14,cornerTime:.4,dartTime:1.1,hideAgain:.22,
+  comboWindow:3,comboMax:5,
+  ptsFind:100,ptsFlash:50,ptsThief:150,ptsPet:300,ptsNight:200,ptsCoat:50,scoreCap:999999,
+  bannerTime:1.6,nightTitle:1.8,overGuard:.6,backNote:1.6,goneNote:2.2,popRise:20,
+  /* thieves: one more may be out at once every thiefMaxEvery nights, up to thiefMaxTop; one sets out every thiefGap
+     seconds of the raccoons' clock (so 15 s on night 2, 5 s on night 8, 2.5 s on night 12, 1.3 s on night 20). Every night has one from
+     its start: night 1's sets out at thiefAt seconds, a later night's first as its title goes (nightTitle) */
+  /* a raid on the sidebar lasts raidTime of the raccoons' clock, and never less than raidMin real seconds; it has the tab
+     raidBack real seconds before it is back on the board. So Dew's own raccoon is seen at the row and on its way back with
+     the tab on the fastest night too, and Dew hears "out", "has it", "back" in that order */
+  raidTime:2.7,raidMin:1.9,raidBack:1,
+  /* one that came from the window's far edge leaves by that edge with the tab and is never on the board: the tab is gone
+     sneakBack real seconds after it has it (only the light on the sidebar can stop it) */
+  sneakBack:1,
+  /* or it comes down from the window's top, by the gutter between the sidebar and the page (sneakTop of those that
+     sneak), and goes back up it with the tab: a longer way than along a row, so the tab is gone topBack real seconds
+     after it has it */
+  sneakTop:.5,topBack:1.4,
+  /* on the board a raccoon may come down one of the two drainpipes from over the top instead of in from a side:
+     pipeIn of the plain ones, down the pipe the light is further from, and pipeIn of the thieves that cross the board
+     to Dew's sidebar, down the one by TRASH PANDAS */
+  pipeIn:.34,
+  /* with the tabs in Dew's sidebar: two thieves in five sneak to their row and are never on the board (sneak): half
+     of those from the window's far edge, half down from its top (sneakTop); and a thief with a tab is quick, quicker
+     with every tab picked up in the game: grabMul times its pace, times grabStep for each one before it, up to grabMax */
+  sneak:.4,grabMul:1.7,grabStep:1.12,grabMax:4,thiefAt:2.5,thiefWalkIn:1.8,thiefMax:2,thiefMaxEvery:4,thiefMaxTop:4,thiefGap:15,tugTime:1,
+  /* the rescue window: from its first tug a thief can be caught for at least minSteal seconds (plus stealPad) of the
+     raccoons' clock, on any tab and route, however long the light is on it: 4 s on night 1, minSteal/S.tempo
+     after. A thief with a short way out tugs for longer (see tugFor) */
+  minSteal:4,stealPad:.05,
+  /* there is one Pashmak, never two on screen: one visit a night in play, and on the title only the big one by the name.
+     freeze: what his pet leaves */
+  pomFallback:16,pomSpeed:27,pomLeave:3.2,pomSit:1.6,pomSniff:2.4,freeze:3,
+  catFrom:2,catAway:7,hatFrom:2,hatChance:.3,eventFrom:3,eventGap:[9,15],
+  nightF:[.085,.083,.139],nightBase:[4,5,13],nightK:[.25,2.6,1.7],paleF:.6,softF:[.74,.7,.72],
+  /* the street lamp's pool on the ground and the cone over it: a look only. Scenery there is shown warm and dim (its
+     color times lampTint, at lampMix, on lampBase), through a sparse dither, and never an animal */
+  lampMix:.58,lampTint:[1.1,.88,.5],lampBase:[10,8,6],lamp:{x:270,y:143,rx:44,ry:17,hx:274,hy:25,hw:4,cw:30,shade:[239,99,58,27],moteEnd:90,mote:'#c9a05a'},
+  /* a noise word starts noiseGap clear rows over what made it and drifts up noiseRise px in its whole life */
+  noiseGap:1,noiseRise:4
+};
+
+/* ---------- palette: one character a color; GLOW colors keep their color in the dark ---------- */
+const PAL={
+  k:'#0f0c1d',K:'#26243c',d:'#3d4059',g:'#767a93',G:'#a9adc2',w:'#eeecf6',
+  c:'#fff6e6',f:'#ecd6ae',F:'#c39a63',o:'#f2953c',O:'#b95f28',
+  r:'#e2414f',R:'#96283e',b:'#84394a',B:'#632a3b',j:'#9d4a5c',a:'#5d4d80',A:'#463a69',i:'#72609a',
+  n:'#a0703f',N:'#6e4728',h:'#cfa860',H:'#e9cf8f',
+  t:'#43a068',T:'#2b6c4c',u:'#4f9be8',U:'#2d4f96',s:'#a5deff',
+  m:'#8c92a8',M:'#bcc2d4',l:'#575c73',v:'#9065d8',V:'#5b3d9a',P:'#ffa9c6',Y:'#dba83c',
+  S:'#3c3752',D:'#2f2b44',E:'#4a4563',
+  W:'#4a3d4b',X:'#231f33',Z:'#625c6e',Q:'#8d7646',L:'#e6cc96',
+  '1':'#141a3c','2':'#1f2860','3':'#303c8a','6':'#211e36','7':'#8f96c8',
+  '4':'#f6f1d2','5':'#d2cca6','8':'#ffb53a','9':'#a9bde0',
+  C:'#8a93c4','0':'#f4fff0',
+  y:'#ffdb52',e:'#7dff86',p:'#ff5fa8',q:'#5ff0ff',x:'#ff4040',z:'#ffffff',
+  /* Pashmak's own colors: orange, its shade and light, cream ruff and its highlight, eye and nose, tongue, eye glint, rim */
+  /* raccoon fur, drawn to sit beside him: mid, light, shade, white, mask, tail rings and paws (the rim and nose are his) */
+  I:'#8a879e',J:'#c9c6d8',';':'#5e5b72','&':'#f4f2fa','?':'#26202e','|':'#3c3848',
+  '@':'#E8923A','%':'#B8611E','+':'#F6B565','=':'#FFE2B0','~':'#FFF6E2',':':'#120d10','^':'#F28CA0','*':'#ffffff','!':'#1b1622'
+};
+const GLOW='yepqxz45890';
+const rgb=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const hex=a=>'#'+a.map(v=>Math.max(0,Math.min(255,Math.round(v))).toString(16).padStart(2,'0')).join('');
+const NIGHT={},PALE={},SOFT={},LAMP={},WARM=[255,242,192];
+function nightOf(ch){
+  const c=rgb(PAL[ch]),glow=GLOW.includes(ch),k=Math.min(CFG.nightK[2],CFG.nightK[0]+CFG.nightK[1]*(c[0]*.3+c[1]*.59+c[2]*.11)/255);
+  const n=c.map((v,i)=>CFG.nightBase[i]+v*CFG.nightF[i]*k);
+  NIGHT[ch]=glow?PAL[ch]:hex(n);
+  PALE[ch]=glow?PAL[ch]:hex(c.map((v,i)=>CFG.nightBase[i]*.6+v*CFG.paleF*(i===2?1:.86)));
+  SOFT[ch]=glow?PAL[ch]:hex(c.map((v,i)=>v*CFG.softF[i])); /* the dogs out of the light: dimmer, still their own colors */
+  LAMP[ch]=glow?PAL[ch]:hex(c.map((v,i)=>CFG.lampBase[i]+v*CFG.lampTint[i]*CFG.lampMix)); /* under the street lamp: warm and dim, little blue */
+}
+for(const ch in PAL)nightOf(ch);
+const colOf=(ch,v)=>v==='lit'?PAL[ch]:v==='pale'?PALE[ch]:v==='soft'?SOFT[ch]:v==='lamp'?LAMP[ch]:NIGHT[ch];
+
+/* ---------- sprites: rows of palette characters ---------- */
+const SRC={
+/* raccoon parts (facing right; the head is front-on, so the mask always shows), drawn to sit beside Pashmak: his dark
+   rim (!), fur lit from above and shaded below, eyes with a glint like his, a pink tongue under the nose. A white brow,
+   a mask patch round each eye (?), a white muzzle. Only the top row of an eye shines green in the dark. Every tail has
+   rings 2 px wide, light (J) and dark (|) in turn from a light tip, so they read at play size */
+rh:`
+..!!.....!!..
+.!J;!!!!!;J!.
+.!IJJJJJJJI!.
+!JI&&&I&&&IJ!
+!I????I????I!
+!??0e?I?0e??!
+!J?::?&?::?J!
+!JJ&&:::&&JJ!
+.!J&&&^&&&J!.
+..!!!!!!!!!..`,
+rhs:`
+..!!.....!!..
+.!J;!!!!!;J!.
+.!IJJJJJJJI!.
+!JI&&&I&&&IJ!
+!I????I????I!
+!?????I?????!
+!J?JJ?&?JJ?J!
+!JJ&&:::&&JJ!
+.!J&&&&&&&J!.
+..!!!!!!!!!..`,
+rt:`
+.!!!!
+!&JJJ!
+!JJJJJ!
+!|||||!
+!|||||!
+.!JJJJ!
+..!JJJ!
+...!||!
+....!!!`,
+rt2:`
+.!!!!!!!!
+!&J||JJ||!
+!JJ||JJ||J!
+.!!||JJ||J!
+...!!!!!!!!`,
+rbody:`
+.!!!!!!!!!
+!IJJJJJJII!
+!JJIIIIIIII!
+!IIIIIIIIII!
+!IIIIIIIIII!
+!IIIIIIIIII!
+!;;IIIIII;;!
+!!;;;;;;;;!!`,
+rlA:`
+.!II!.....!II!
+!||!.......!||!
+!!!.........!!!`,
+rlB:`
+....!II!!II!
+....!||!!||!
+....!!!..!!!`,
+rlC:`
+...!I!....!I!
+...!|!....!|!
+...!!!....!!!`,
+rup0:`
+!.!.!.............!.!.!
+!|||!.............!|||!
+.!|!...............!|!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!!.............!!I!.
+.!II!!!!!!!!!!!!!!!II!.
+..!IIIIIJJJJJJJIIIII!..
+...!!!!IJJ&&&JJI!!!!...
+......!IJ&&&&&JI!......
+......!IJ&&&&&JI!......
+.!!!!!!IIJJJJJII!......
+!JJ||JJ!II!!!II!.......
+!JJ||JJ!||!.!||!.......
+.!!!!!!!!!!.!!!!.......`,
+rup1:`
+.!!!...............!!!.
+!|||!.............!|||!
+.!|!...............!|!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!...............!I!.
+.!I!!.............!!I!.
+.!II!!!!!!!!!!!!!!!II!.
+..!IIIIIJJJJJJJIIIII!..
+...!!!!IJJ&&&JJI!!!!...
+......!IJ&&&&&JI!......
+.!!!!!!IJ&&&&&JI!......
+!JJ||JJ!IJJJJJII!......
+!JJ||JJ!II!!!II!.......
+.!!!!!!!||!.!||!.......
+.......!!!!.!!!!.......`,
+rpaw:`
+!||!.......!||!
+!!!!.......!!!!`,
+rpk1:`
+..!!.....!!..
+.!J;!!!!!;J!.
+.!IJJJJJJJI!.
+!I????I????I!
+!??0e?I?0e??!`,
+cl_a0:`
+!|!
+!I!.........!|!
+!I!.........!I!
+!I!.........!I!
+!I!.........!I!
+.!I!.......!I!
+.!I!.......!I!
+..!I!.....!I!`,
+cl_a1:`
+............!|!
+!|!.........!I!
+!I!.........!I!
+!I!.........!I!
+!I!.........!I!
+.!I!.......!I!
+.!I!.......!I!
+..!I!.....!I!`,
+cl_b:`
+...!IIIIIII!
+..!IJJ&&&JJI!
+..!IJJ&&&JJI!
+..!IJJJJJJJI!
+.!!III!!!III!!
+!||!!!JJJ!!!||!
+.!!!.!JJJ!.!!!
+.....!|||!
+......!!!`,
+wifi:`
+.kkkkkkkk.
+k........k
+..kkkkkk..
+.k......k.
+...kkkk...
+..........
+....kk....
+....kk....`,
+rac_moon:`
+....!!!
+...!|||!
+..!JJJJ!
+..!JJJJ!
+..!||||!
+.!!!||!!!!
+!IIIIIIII!
+!IIPI!PIII!
+!IIPI!PIII!
+!IIIIIIIII!
+!!II!!!II!!
+.!||!.!||!
+.!!!!.!!!!`,
+flag0:`
+kwwwww
+kwwwwww
+kwwwww
+k
+k
+k`,
+flag1:`
+kww.ww
+kwwwwww
+k.www
+k
+k
+k`,
+bang:`
+.kk.
+kyyk
+kyyk
+kyyk
+kyyk
+.kk.
+kyyk
+.kk.`,
+/* cat */
+cat_sit0:`
+......C...C..
+.....CKC.CKC.
+.....CKKCKKC.
+.....CyKKKyC.
+.....CyKPKyC.
+......CKKKC..
+....CCKKKKC..
+...CKKKKKKC..
+C..CKKKKKKC..
+CC.CKKKKKKC..
+CKCCKKKKKKC..
+.CKKKCKCKKC..
+..CCCCCCCCC..`,
+cat_sit1:`
+......C...C..
+.....CKC.CKC.
+.....CKKCKKC.
+.....CyKKKyC.
+.....CyKPKyC.
+......CKKKC..
+....CCKKKKC..
+...CKKKKKKC..
+...CKKKKKKC..
+.CCCKKKKKKC..
+CKKCKKKKKKC..
+CCKKKCKCKKC..
+..CCCCCCCCC..`,
+cat_walk0:`
+C..............
+CC.........C..C
+.CC.......CKCCKC
+..C.......CyKKyC
+..CCCCCCCCCKKPKC
+..CKKKKKKKKKKKC.
+..CKKKKKKKKKKC..
+..CKKKKKKKKKC...
+..CKCCKC.CKCKC..
+..CC..CC.CC.CC..`,
+cat_walk1:`
+.C.............
+.CC........C..C
+..C.......CKCCKC
+..C.......CyKKyC
+..CCCCCCCCCKKPKC
+..CKKKKKKKKKKKC.
+..CKKKKKKKKKKC..
+..CKKKKKKKKKC...
+...CKCKC.CKKCC..
+...CCCC...CCC...`,
+cat_arch:`
+.C.C...........
+CKCKC..C.C.C...
+CKKKC.CKCKCKC.C.C
+.CKKCCKKKKKKKCKCKC
+.CKKKKKKKKKKKKKKKC
+..CKKKKKKKKKKyKKyC
+..CKKKKKKKKKKKKPKC
+..CKKKCCCCCKKKCCC.
+..CKKC.....CKKC...
+..CKKC.....CKKC...
+..CKKC.....CKKC...
+..CCCC.....CCCC...`,
+/* Pashmak the Pomeranian, facing right: the orange-and-cream likeness from the first Catch the Raccoon take, its 22x17
+   rows and colors exactly, with its 1 px dark rim baked in (24x19). pom_a stands, pom_b is the other step, pom_k barks */
+pom_a:`
+.............!....!
+...!!!!!....!%!..!%!
+..!~~~~~!..!%@%!!%@%!
+.!~====~~!.!@@@@@@@@!
+!~=++++==~!+@@@@@@@@@!
+!~=+@@@++=!++@@@@@@@@@!
+!=+@@%%@+@!@@@*:@@*:@@!
+.!=@%%@@@@@@@@::@@::@@!
+..!@%@@@@@@@@===::==@@!
+.!+@@@@@@@@@====^^====!
+!++@@@@@@@@==~==^==~==!
+!@@@@@@@@@@=~==~==~===~!
+!%@@@@@@@@@==~==~==~==!
+!%%@@@@@@@@@===~==~==!
+.!%%%%@@@@@@%===~====!
+..!%%%%%%%%%%======!!
+..!%%!!%%!!!!==!!==!
+..!%%!!%%!..!==!!==!
+...!!..!!....!!..!!`,
+pom_b:`
+.............!....!
+...!!!!!....!%!..!%!
+..!~~~~~!..!%@%!!%@%!
+.!~====~~!.!@@@@@@@@!
+!~=++++==~!+@@@@@@@@@!
+!~=+@@@++=!++@@@@@@@@@!
+!=+@@%%@+@!@@@*:@@*:@@!
+.!=@%%@@@@@@@@::@@::@@!
+..!@%@@@@@@@@===::==@@!
+.!+@@@@@@@@@====^^====!
+!++@@@@@@@@==~==^==~==!
+!@@@@@@@@@@=~==~==~===~!
+!%@@@@@@@@@==~==~==~==!
+!%%@@@@@@@@@===~==~==!
+.!%%%%@@@@@@%===~====!
+..!%%%%%%%%%%======!!
+...!%%%%!!!!!!====!
+...!%%%%!....!====!
+....!!!!......!!!!`,
+pom_k:`
+.............!....!
+...!!!!!....!%!..!%!
+..!~~~~~!..!%@%!!%@%!
+.!~====~~!.!@@@@@@@@!
+!~=++++==~!+@@@@@@@@@!
+!~=+@@@++=!++@@@@@@@@@!
+!=+@@%%@+@!@@@*:@@*:@@!
+.!=@%%@@@@@@@@::@@::@@!
+..!@%@@@@@@@@===::==@@!
+.!+@@@@@@@@@===:^^:===!
+!++@@@@@@@@==~=:^^:=~==!
+!@@@@@@@@@@=~==~==~===~!
+!%@@@@@@@@@==~==~==~==!
+!%%@@@@@@@@@===~==~==!
+.!%%%%@@@@@@%===~====!
+..!%%%%%%%%%%======!!
+..!%%!!%%!!!!==!!==!
+..!%%!!%%!..!==!!==!
+...!!..!!....!!..!!`,
+/* trench coat "person" */
+coat0:`
+....kkkkkk
+...kKKKKKKk
+...kKKKKKKk
+.kkkkkkkkkkkk
+.kKKKKKKKKKKk
+..kkkkkkkkkk
+..kIJJIJJIk
+..kk0kkk0kk
+..kIk&&&kIk
+...k&&k&&k
+..kkkkkkkkkk
+.knnNkkkkNnnk
+.knnnNkkNnnnk
+knnnnnNNnnnnnk
+knnnnnnknnnnnk
+knnnnnnnnnnnnk
+knnnkK0Kknnnnk
+knnnnkkknnnnnk
+knnnnnnknnnnnk
+knnNNnnnnNNnnk
+knnNNnnknNNnnk
+knnnnnnnnnnnnk
+knnnnnnknnnnnk
+.knnnnnnnnnnk
+.kNNNNNNNNNNk
+..kkkkkkkkkk
+kJdJkIk..kIk
+.kkkkdk..kdk
+....kkk..kkk`,
+coat1:`
+.....kkkkkk
+....kKKKKKKk
+....kKKKKKKk
+..kkkkkkkkkkkk
+..kKKKKKKKKKKk
+...kkkkkkkkkk
+...kIJJIJJIk
+...kk0kkk0kk
+...kIk&&&kIk
+....k&&k&&k
+..kkkkkkkkkk
+.knnNkkkkNnnk
+.knnnNkkNnnnk
+knnnnnNNnnnnnk
+knnnnnnknnnnnk
+knnnnnnnnnnnnk
+knnnnkK0Kknnnk
+knnnnnkkknnnnk
+knnnnnnknnnnnk
+knnNNnnnnNNnnk
+knnNNnnknNNnnk
+knnnnnnnnnnnnk
+knnnnnnknnnnnk
+.knnnnnnnnnnk
+.kNNNNNNNNNNk
+..kkkkkkkkkk
+.kJdJkIk.kIk
+..kkkkdk.kdk
+.....kkk.kkk`,
+coat_pile:`
+....kkkkkk
+..kkKKKKKKkk
+.kkkkkkkkkkkk
+.knnNnnnnNnnk
+knnnnNNNNnnnnk
+kNNNNNNNNNNNNk
+.kkkkkkkkkkkk`,
+/* props */
+can:`
+....kkkk
+..kkMMMMkk
+.kM99MMMMMk
+kMMmmmmmmllk
+kkkkkkkkkkkk
+.kMmMmmlmlk
+.kMmMmmlmlk
+.kMmMmmlmlk
+.kmmmmmlllk
+.kMmMmmlmlk
+.kMmMmmlmlk
+.kMmMmmlmlk
+.kmmmmmlllk
+.kMmMmmlmlk
+.kMmMmmlmlk
+..kkkkkkkk`,
+can_tip:`
+..kkkkkkkkkkkkk
+.kMMmMMmMMmMMKk..Y
+kMmmmmmmmmmmmKKkYY
+kmmmmmmmmmmmmKKkwk
+kmmlmmlmmlmmlKKk.w
+kllllllllllllKKkt
+.kllkllkllkllKk.tt
+..kkkkkkkkkkkkk`,
+lid_roll:`
+..kkkk
+.kMMMmk
+kMMkkmlk
+kMkMmklk
+kmkmlklk
+kmmkklllk
+.kmlllk
+..kkkk`,
+cone:`
+...kkk
+..kooOk
+..kooOk
+.kwwwwwk
+.koooOOk
+.koooOOk
+kwwwwwwwk
+koooooOOk
+kkkkkkkkkkk
+kOOOOOOOOOk
+kkkkkkkkkkk`,
+hat_cone:`
+....kkk
+...kooOk
+...kooOk
+..kwwwwwk
+..koooOOk
+..koooOOk
+.kwwwwwwwk
+.koooooOOk
+kkkkkkkkkkk`,
+hat_box:`
+kkkkkkkkkkk
+khhhhhhhhnk
+khhNhhhNhnk
+khhhhhhhhnk
+khnnnrnnnnk
+khhhhhhhhnk
+khhhhhhhhnk
+kkkkkkkkkkk`,
+tyre:`
+...kkkkkkk
+.kkKKKKKKKkk
+kKKKkkkkkKKKk
+kKKk.....kKKk
+kKKk.....kKKk
+kKKKkkkkkKKKk
+.kkKKKKKKKkk
+...kkkkkkk`,
+pizza:`
+.kkkkkkkkkkkkkk
+khhhhhhhhhhhhhhk
+khhhhrrhhhrrhhhk
+knnnnnnnnnnnnnnk
+khhhhhhhhhhhhhhk
+khhrrhhhhrrhhhhk
+knnnnnnnnnnnnnnk
+.kkkkkkkkkkkkkk`,
+slice:`
+YYYYYY
+.rYYr.
+.YYrY.
+..YY
+..YY`,
+bone:`
+w.w
+.w.
+w.w`,
+fish:`
+w..w.ww
+.wwwwww
+w..w.ww`,
+banana:`
+.....k
+Y...YY
+YY.YY
+.YYY`,
+bottle:`
+.tt
+.tt
+tttt
+tsst
+tttt
+tttt`,
+sock:`
+kwwk
+krrk
+kwwk
+krrk
+kwwwkk
+kwwwwk
+.kkkk`,
+sock2:`
+kssk
+kuuk
+kssk
+kuuk
+ksssk
+.kkkk`,
+undies:`
+kkkkkkkkk
+kwwwwwwwk
+kwPwwwPwk
+.kwwkwwk
+..kk.kk`,
+tee:`
+kkkk...kkkk
+kwwwkkkwwwk
+kkwwwwwwwkk
+.kwwwwwwwk
+.kwrwrwrrk
+.kwrwrwrwk
+.kwwwwwwwk
+.kkkkkkkkk`,
+router:`
+.k.........k
+.k.........k
+.k.........k
+kkkkkkkkkkkkk
+kKKKKKKKKKKKk
+kKlKlKlKKKKKk
+kKKKKKKKKKKKk
+kkkkkkkkkkkkk`,
+catwin:`
+..k.k
+..kkk
+..kkk
+...kkk
+k..kkkk
+k..kkkk
+.kkkkkk`,
+plant:`
+..t.t
+.ttTt.t
+..tTtt
+.kkkkk
+.kOOOk
+..kkk`,
+cart:`
+k
+kk
+.kkkkkkkkkkkkkkkkkkk
+.kMmMmMmMmMmMmMmMmMk
+.kmlmlmlmlmlmlmlmlmk
+..kMmMmMmMmMmMmMmMk
+..kmlmlmlmlmlmlmlmk
+...kMmMmMmMmMmMmMk
+...kmlmlmlmlmlmlmk
+...kkkkkkkkkkkkkkk
+....k...........k
+...kkkkkkkkkkkkkkk
+...kKk.........kKk
+..kKlKk.......kKlKk
+...kKk.........kKk
+....k...........k`,
+tv:`
+....k.........k
+.....k.......k
+......k.....k
+.kkkkkkkkkkkkkkkkkkk
+kKKKKKKKKKKKKKKKKKKKk
+kKkkkkkkkkkkkkkKKKKKk
+kKk............kKlKKk
+kKk............kKKKKk
+kKk............kKlKKk
+kKk............kKKKKk
+kKk............kKmmKk
+kKk............kKKKKk
+kKk............kKmmKk
+kKk............kKKKKk
+kKkkkkkkkkkkkkkkKKKKk
+kKKKKKKKKKKKKKKKKKKKk
+.kkkkkkkkkkkkkkkkkkk
+..kk.............kk`,
+hydrant:`
+...kkk
+..krrrk
+.kkkkkkk
+..krrrk
+.kkrPrkk
+krrrrrrrk
+.kkrrrkk
+..krrRk
+..krrRk
+.kkkkkkk
+.kRRRRRk
+.kkkkkkk`,
+/* tab icons */
+ic_mail:`
+wwwww
+kwwwk
+wkwkw
+wwkww
+wwwww`,
+ic_tax:`
+.ttt.
+t.t..
+.ttt.
+..t.t
+.ttt.`,
+ic_cat:`
+o...o
+ooooo
+okoko
+ooPoo
+.ooo.`,
+ic_pizza:`
+nnnnn
+YrYYr
+.YYr.
+.YrY.
+..Y..`,
+ic_doc:`
+sss..
+ssss.
+skks.
+ssss.
+skks.`,
+ic_web:`
+.uuu.
+usuuu
+uuutu
+uttuu
+.uuu.`,
+/* fx bits */
+heart:`
+.r.r.
+rrPrr
+rrrrr
+.rrr.
+..r..`,
+star:`
+..y..
+.yzy.
+yzzzy
+.yzy.
+..y..`,
+spark:`
+..y..
+..y..
+yyzyy
+..y..
+..y..`,
+flame:`
+..o..
+.oo..
+.oyo.
+oyyo.
+oyzyo
+.ooo.`,
+dust:`
+.ww.
+wwww
+.ww.`,
+spk:`
+..k.
+.kwk
+kwwk
+kwwk
+.kwk
+..k.`,
+paw:`
+.k.k.
+k...k
+.kkk.
+kkkkk
+.kkk.`
+};
+const SPR={};
+for(const n in SRC){const rows=SRC[n].replace(/^\n/,'').split('\n').map(r=>r==='.'?'':r);SPR[n]=rows}
+/* build a sprite out of parts: [name,dx,dy] painted in order */
+function compose(name,parts){
+  let w=0,h=0;for(const [p,dx,dy] of parts){const r=SPR[p];h=Math.max(h,dy+r.length);for(const s of r)w=Math.max(w,dx+s.length)}
+  const grid=[];for(let y=0;y<h;y++)grid.push(new Array(w).fill('.'));
+  for(const [p,dx,dy] of parts){const r=SPR[p];for(let y=0;y<r.length;y++)for(let x=0;x<r[y].length;x++){const ch=r[y][x];if(ch!=='.'&&dy+y>=0)grid[dy+y][dx+x]=ch}}
+  SPR[name]=grid.map(r=>r.join(''));
+}
+compose('rac_run0',[['rt2',0,3],['rbody',5,3],['rlA',5,11],['rh',13,0]]);
+compose('rac_run1',[['rt',0,0],['rbody',5,4],['rlB',5,12],['rh',13,1]]);
+compose('rac_run2',[['rt',0,-1],['rbody',5,3],['rlC',5,11],['rh',13,0]]);
+compose('rac_dig0',[['rt',0,-1],['rbody',5,3],['rlC',5,11],['rhs',14,4]]);
+compose('rac_dig1',[['rt',0,0],['rbody',5,3],['rlC',5,11],['rh',14,2]]);
+compose('rac_cl0',[['cl_a0',0,0],['cl_b',0,12],['rh',1,3]]);
+compose('rac_cl1',[['cl_a1',0,0],['cl_b',0,12],['rh',1,3]]);
+compose('rac_up0',[['rup0',0,0],['rh',5,2]]);
+compose('rac_up1',[['rup1',0,0],['rh',5,2]]);
+SPR.rh8=SPR.rh.slice(0,8);
+compose('rac_peek0',[['rh8',1,0],['rpaw',0,7]]);
+compose('rac_peek1',[['rpk1',1,2],['rpaw',0,7]]);
+const SHEET=['rac_run0','rac_run1','rac_run2','rac_dig0','rac_dig1','rac_peek0','rac_peek1','rac_up0','rac_up1','rac_cl0','rac_cl1','rac_moon','flag0','flag1','bang',
+  'pom_a','pom_b','pom_k','cat_sit0','cat_sit1','cat_walk0','cat_walk1','cat_arch','coat0','coat1','coat_pile',
+  'can','can_tip','lid_roll','cone','hat_cone','hat_box','tyre','pizza','slice','fish','banana','bottle','bone','sock','sock2','undies','tee','router','catwin','plant','cart','tv','hydrant',
+  'ic_mail','ic_tax','ic_cat','ic_pizza','ic_doc','ic_web','heart','star','spark','flame','dust','spk','paw'];
+
+function mk(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+const cache=new Map();
+/* a sprite as a canvas. v: lit | night | pale | soft | glow (only what glows) | #rrggbb (flat shape). swap: palette swap map */
+function spr(name,v,flip,swap){
+  const key=name+'|'+v+'|'+(flip?1:0)+'|'+(swap?swap.id:'');
+  let c=cache.get(key);if(c)return c;
+  const rows=SPR[name];let w=0;for(const r of rows)w=Math.max(w,r.length);
+  c=mk(w,rows.length);const g=c.getContext('2d');
+  for(let y=0;y<rows.length;y++)for(let x=0;x<rows[y].length;x++){
+    let ch=rows[y][x];if(ch==='.')continue;if(swap&&swap[ch])ch=swap[ch];
+    if(ch==='e'||ch==='0'){if(v==='lit')ch=ch==='e'?'k':'0';else if(v[0]!=='#')ch='e'} /* eyes: dark with a glint in the light, green shine in the dark */
+    let col;
+    if(v[0]==='#')col=v;else if(v==='glow'){if(!GLOW.includes(ch))continue;col=PAL[ch]}else col=colOf(ch,v);
+    g.fillStyle=col;g.fillRect(flip?w-1-x:x,y,1,1);
+  }
+  cache.set(key,c);return c;
+}
+const put=(g,name,x,y,v,flip,swap)=>g.drawImage(spr(name,v||'lit',flip,swap),Math.round(x),Math.round(y));
+/* feet-anchored: cx = center, fy = the row under the feet */
+function putF(g,name,cx,fy,v,flip,swap){const c=spr(name,v||'lit',flip,swap);g.drawImage(c,Math.round(cx-c.width/2),Math.round(fy-c.height))}
+
+/* ---------- pixel font: 5 rows high, widths vary ---------- */
+const GLY={};
+(function(){
+  const F={A:'.#./#.#/###/#.#/#.#',B:'##./#.#/##./#.#/##.',C:'.##/#../#../#../.##',D:'##./#.#/#.#/#.#/##.',E:'###/#../##./#../###',
+  F:'###/#../##./#../#..',G:'.##/#../#.#/#.#/.##',H:'#.#/#.#/###/#.#/#.#',I:'###/.#./.#./.#./###',J:'..#/..#/..#/#.#/.#.',
+  K:'#.#/#.#/##./#.#/#.#',L:'#../#../#../#../###',M:'#...#/##.##/#.#.#/#...#/#...#',N:'#..#/##.#/#.##/#..#/#..#',O:'.#./#.#/#.#/#.#/.#.',
+  P:'##./#.#/##./#../#..',Q:'.#./#.#/#.#/.#./..#',R:'##./#.#/##./#.#/#.#',S:'.##/#../.#./..#/##.',T:'###/.#./.#./.#./.#.',
+  U:'#.#/#.#/#.#/#.#/###',V:'#.#/#.#/#.#/#.#/.#.',W:'#...#/#...#/#.#.#/##.##/#...#',X:'#.#/#.#/.#./#.#/#.#',Y:'#.#/#.#/.#./.#./.#.',
+  Z:'###/..#/.#./#../###','0':'###/#.#/#.#/#.#/###','1':'.#./##./.#./.#./###','2':'##./..#/.#./#../###','3':'##./..#/.#./..#/##.',
+  '4':'#.#/#.#/###/..#/..#','5':'###/#../##./..#/##.','6':'.##/#../###/#.#/###','7':'###/..#/.#./.#./.#.','8':'###/#.#/###/#.#/###',
+  '9':'###/#.#/###/..#/##.',' ':'../../../../..','.':'././././#',',':'../../../.#/#.','!':'#/#/#/./#','?':'##./..#/.#./.../.#.',
+  ':':'./#/./#/.',"'":'#/#/././.','-':'.../.../###/.../...','+':'.../.#./###/.#./...','(':'.#/#./#./#./.#',')':'#./.#/.#/.#/#.',
+  '/':'..#/..#/.#./#../#..','*':'.../#.#/.#./#.#/...','%':'#.#/..#/.#./#../#.#','>':'#../.#./..#/.#./#..','<':'..#/.#./#../.#./..#',
+  '=':'.../###/.../###/...','"':'#.#/#.#/.../.../...','#':'#.#/###/#.#/###/#.#','_':'.../.../.../.../###','&':'.#./#.#/.#./#.#/.##'};
+  for(const ch in F)GLY[ch]=F[ch].split('/');
+})();
+const glyph=ch=>GLY[ch]||GLY['?'];
+function textW(s,sc){let w=0;for(const ch of s)w+=glyph(ch)[0].length+1;return Math.max(0,w-1)*(sc||1)}
+const tcache=new Map();
+/* text as a canvas: color, scale, optional outline color (a 1 px rim, so it reads on anything) */
+function textC(s,col,sc,rim){
+  sc=sc||1;const key=s+'|'+col+'|'+sc+'|'+(rim||'');let c=tcache.get(key);if(c)return c;
+  if(tcache.size>600)tcache.clear();
+  const tw=textW(s,1),pad=rim?1:0;c=mk((tw+pad*2)*sc||1,(5+pad*2)*sc);const g=c.getContext('2d');
+  const pass=(dx,dy,cc)=>{g.fillStyle=cc;let x=pad;for(const ch of s){const gl=glyph(ch);for(let r=0;r<5;r++)for(let i=0;i<gl[r].length;i++)if(gl[r][i]==='#')g.fillRect((x+i+dx)*sc,(r+pad+dy)*sc,sc,sc);x+=gl[0].length+1}};
+  if(rim){for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if(dx||dy)pass(dx,dy,rim)}
+  pass(0,0,col);tcache.set(key,c);return c;
+}
+/* draw text; align: 0 left, .5 center, 1 right (of x) */
+function text(g,s,x,y,col,sc,rim,align){const c=textC(String(s),col,sc,rim);g.drawImage(c,Math.round(x-(align||0)*c.width-(rim&&!align?(sc||1):0)),Math.round(y-(rim?(sc||1):0)))}
+/* what the font can show: upper case, unknown characters become a space */
+const clean=s=>String(s).toUpperCase().replace(/\s+/g,' ').split('').map(ch=>GLY[ch]?ch:' ').join('').replace(/ +/g,' ').trim();
+
+function sheet(scale,names,v){
+  names=names||SHEET;scale=scale||8;v=v||'lit';
+  const cells=names.map(n=>{const c=spr(n,v);return{n,c,w:c.width*scale+16,h:c.height*scale}});
+  const maxW=1900;let x=8,y=8,rowH=0;const pos=[];
+  for(const ce of cells){const cw=Math.max(ce.w,textW(ce.n.toUpperCase(),2)+16);if(x+cw>maxW){x=8;y+=rowH+26;rowH=0}pos.push([x,y]);x+=cw;rowH=Math.max(rowH,ce.h)}
+  const c=mk(maxW,y+rowH+26),g=c.getContext('2d');g.imageSmoothingEnabled=false;g.fillStyle='#565b6b';g.fillRect(0,0,c.width,c.height);
+  cells.forEach((ce,i)=>{const [px,py]=pos[i];g.drawImage(ce.c,px,py,ce.c.width*scale,ce.c.height*scale);text(g,ce.n.toUpperCase(),px,py+ce.h+6,'#e6e8f2',2)});
+  return c.toDataURL('image/png');
+}
+/* ---------- where the page runs: Dew, storage, motion, test mode ---------- */
+const TEST=location.hash==='#test'||window.__raccoonTestMode===true; /* the exact fragment, or the flag set before load */
+const DEW=(typeof window.__dew==='object'&&window.__dew)?window.__dew:null;
+const RM=(()=>{try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}})();
+const lsGet=k=>{try{return window.localStorage.getItem(k)}catch(e){return null}};
+const lsSet=(k,v)=>{try{window.localStorage.setItem(k,v)}catch(e){}};
+const whole=v=>{v=Math.floor(Number(v));return v>0&&isFinite(v)?Math.min(v,CFG.scoreCap):0};
+/* best: what was kept (Dew's, or this browser's) or this page's highest score; `posted` is the last best told or read */
+let posted=DEW?whole(DEW.best):whole(lsGet('ftr.best'));
+let sound=DEW?DEW.sound===true:lsGet('ftr.sound')==='1';
+function post(o){try{const h=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.raccoon;if(h&&typeof h.postMessage==='function')h.postMessage(o)}catch(e){}}
+const sayEl=document.getElementById('say');
+function say(s){if(sayEl)sayEl.textContent=s}
+
+/* ---------- sound: square and noise blips; none without Web Audio ---------- */
+const ACtor=window.AudioContext||window.webkitAudioContext;
+let AUDIO=typeof ACtor==='function',ac=null,probed=false;
+if(!AUDIO)sound=false;
+function noAudio(){AUDIO=false;sound=false;ac=null}
+/* on a real key or click: make the context (it can't start before one) */
+function wake(){
+  if(!AUDIO)return false;
+  if(!ac&&!probed){probed=true;try{ac=new ACtor()}catch(e){ac=null}if(!ac||typeof ac.createOscillator!=='function'){noAudio();return false}}
+  if(ac&&ac.state==='suspended'&&sound){try{const p=ac.resume();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+  return !!ac;
+}
+function tone(f,d,o){
+  if(!sound||!ac)return;o=o||{};
+  try{const t=ac.currentTime+(o.at||0),os=ac.createOscillator(),g=ac.createGain();os.type=o.type||'square';os.frequency.setValueAtTime(f,t);
+    if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t+d);g.gain.setValueAtTime(o.vol||.05,t);g.gain.exponentialRampToValueAtTime(.0008,t+d);
+    os.connect(g);g.connect(ac.destination);os.start(t);os.stop(t+d+.02)}catch(e){}
+}
+function noise(d,vol){
+  if(!sound||!ac)return;
+  try{const n=Math.floor(ac.sampleRate*d),b=ac.createBuffer(1,n,ac.sampleRate),a=b.getChannelData(0);let s=12345;
+    for(let i=0;i<n;i++){s=(s*1103515245+12345)&0x7fffffff;a[i]=(s/0x3fffffff-1)*(1-i/n)}
+    const src=ac.createBufferSource(),g=ac.createGain();src.buffer=b;g.gain.value=vol||.06;src.connect(g);g.connect(ac.destination);src.start()}catch(e){}
+}
+const SFX={
+  find(){tone(660,.09,{to:990});tone(990,.12,{at:.08,to:1320})},
+  clang(){noise(.12,.05);tone(190,.1,{type:'triangle',vol:.06,to:120})},
+  bark(){tone(320,.07,{to:210,vol:.07});tone(340,.08,{at:.13,to:200,vol:.07})},
+  theft(){tone(520,.35,{type:'sawtooth',to:160,vol:.04})},
+  back(){tone(520,.07);tone(660,.07,{at:.07});tone(880,.12,{at:.14})},
+  meow(){tone(700,.12,{type:'triangle',to:520,vol:.07});tone(520,.2,{at:.12,type:'triangle',to:680,vol:.07})},
+  clear(){[523,659,784,1047].forEach((f,i)=>tone(f,.12,{at:i*.1}))},
+  lost(){tone(220,.5,{type:'sawtooth',to:70,vol:.05})},
+  miss(){tone(130,.09,{vol:.04})},
+  over(){[392,330,262,196].forEach((f,i)=>tone(f,.2,{at:i*.18,type:'triangle',vol:.07}))},
+  pet(){tone(784,.08);tone(988,.08,{at:.08});tone(1175,.14,{at:.16})}
+};
+const sfx=n=>{if(sound&&ac)SFX[n]()};
+function toggleSound(){
+  if(!AUDIO||!wake())return;
+  sound=!sound;post({sound:sound});if(!DEW)lsSet('ftr.sound',sound?'1':'0');
+  if(sound){wake();sfx('find')}
+}
+
+/* ---------- the alley: where things are ---------- */
+const NEON=28;                               /* top row of the FREE WIFI sign's tubes: 4 px under the alert bar (rows 14-23) */
+const LEDGE=36,GROUND=124;                    /* a hanging thief's feet; the top of the walkable ground */
+const ROUTES=[27,124,205,304];                /* what a thief climbs: pipe, ladder, pipe, lamp post */
+const PIPES=[27,205];                         /* the two drainpipes a raccoon may come down: by the left wall, by TRASH PANDAS */
+/* a share of the raccoons told by a draw already made for something else, so no other raccoon's luck changes with it */
+const inShare=(u,share)=>(u*97)%1<share;
+const TABX=i=>2+i*61,TABW=60,tabCx=i=>TABX(i)+30;
+/* hiding places: x and feet row of the prop, its top row */
+const SPOTS=[{k:'can',i:0,x:54,fy:127,top:111},{k:'can',i:1,x:100,fy:133,top:117},{k:'can',i:2,x:180,fy:128,top:112},{k:'can',i:3,x:226,fy:152,top:136},
+  {k:'box',x:14,fy:134,top:110},{k:'tv',x:150,fy:147,top:132},{k:'dump',x:268,fy:124,top:98},{k:'fence',x:312,fy:118,top:85}];
+const CLANGS={can:['CLANG','CLONK','RATTLE'],box:['RUSTLE','THUMP'],tv:['BZZT','CLUNK'],dump:['CRASH','BANG'],fence:['CREAK','HEHE']};
+const JOKES=["THEY'LL BE BACK. WITH FRIENDS.","THE CAT IS NOT A RACCOON. USUALLY.","WHO LEFT THE CART UNLOCKED?","TWO RACCOONS. ONE GREAT COAT.",
+  "HAVE YOU TRIED TURNING WIFI OFF AND ON?","THE RACCOONS HAVE UNIONIZED.","STILL NO INTERNET. STILL RACCOONS.","PASHMAK BELIEVES IN YOU."];
+const TAB_DEFAULTS=[['INBOX (9999)','ic_mail'],['TAXES (DUE)','ic_tax'],['CAT VIDEOS','ic_cat'],['PIZZA NEARBY','ic_pizza'],['DOC FINAL(2)','ic_doc']];
+const TAB_TEXT=47,TAB_CHARS=40,TAB_LOOK=5,TAB_ICON=2,TAB_NAME=9; /* a name ends by x 56 of the tab's 60: 3 px clear of its right edge */
+/* a name as a tab shows it. Only its first TAB_CHARS characters are ever looked at (cut before anything else is done
+   with it); the cut to the tab's width is one pass that adds up glyph widths */
+function fitName(s){
+  s=clean(s.slice(0,TAB_CHARS));let w=0,n=0;
+  for(;n<s.length;n++){const cw=glyph(s[n])[0].length;if(w+cw>TAB_TEXT)break;w+=cw+1}
+  return s.slice(0,n).trim();
+}
+/* __dew.tabs can be anything: only an array's first TAB_LOOK entries are read, and only strings among them are used.
+   Entry i is tab i, always: one that is no string, or has nothing this font can show, leaves tab i its made-up name.
+   [name, icon, the name is Dew's] */
+function tabList(){
+  const out=[],made=i=>[fitName(TAB_DEFAULTS[i][0]),TAB_DEFAULTS[i][1],false];
+  try{const a=DEW&&DEW.tabs;if(Array.isArray(a)){const n=Math.min(TAB_LOOK,a.length);
+    for(let i=0;i<n;i++){const t=a[i],nm=typeof t==='string'?fitName(t):'';out.push(nm?[nm,'ic_web',true]:made(i))}}}catch(e){}
+  for(let i=out.length;i<5;i++)out.push(made(i));
+  return out;
+}
+const TABS=tabList();
+/* Dew's own sidebar is where the tabs are (`__dew.rows`, an experiment): the tabs are the person's pages, shown as rows
+   in Dew's sidebar to the left of the game, not in a strip of the game's own. A thief does not climb for one: it runs
+   off the board's left edge to the sidebar (a raid, out of the light's reach), comes back in at that edge with the tab
+   and has to cross the whole board to the right edge to get away. Only the tabs that carry one of Dew's names exist */
+const ROWS=!!(DEW&&DEW.rows===true)&&TABS.some(t=>t[2]);
+/* which of those rows are on screen in Dew's sidebar now, a bit a tab (Dew says, `__raccoonRows`): a raccoon only goes
+   for a tab whose row can be seen */
+let rowsSeen=31;
+const rowSeen=i=>!ROWS||!!(rowsSeen&(1<<i));
+function hsh(i){const s=Math.sin(i*127.1+311.7)*43758.5453;return s-Math.floor(s)}
+const rect=(g,v,ch,x,y,w,h)=>{g.fillStyle=colOf(ch,v);g.fillRect(x,y,w,h)};
+
+/* the still part of the scene, painted once in each palette. bare: without its words (the poster's, the fence sign's, the
+   graffiti), for the title, whose own words stand in front of them */
+function paintBG(v,bare){
+  const c=mk(W,H),g=c.getContext('2d');
+  const R=(ch,x,y,w,h)=>rect(g,v,ch,x,y,w,h),P=(n,x,y,f)=>put(g,n,x,y,v,f),TX=(s,x,y,ch,sc,al)=>{if(!bare)text(g,s,x,y,colOf(ch,v),sc,null,al)};
+  /* sky, stars, moon, far roofs */
+  R('1',0,0,W,40);R('2',0,40,W,24);R('3',0,64,W,60);
+  for(let x=0;x<W;x+=2){R('2',x+(x>>1&1),38,1,1);R('2',x,39,1,1);R('3',x+(x>>1&1),62,1,1);R('3',x,63,1,1)}
+  for(let i=0;i<54;i++)R(hsh(i+99)<.22?'z':'7',212+Math.floor(hsh(i)*108),16+Math.floor(hsh(i+50)*62),1,1);
+  for(let y=-11;y<=11;y++)for(let x=-11;x<=11;x++){const d=x*x+y*y;if(d<=72)R('4',236+x,31+y,1,1);else if(d<=121&&((x+y)&1)===0)R('3',236+x,31+y,1,1)}
+  [[-3,-3,3,2],[2,1,3,3],[-5,3,2,2],[3,-5,2,1],[-1,5,2,1]].forEach(m=>R('5',236+m[0],31+m[1],m[2],m[3]));
+  [[212,62,18],[229,54,13],[241,66,19],[259,50,15],[273,61,21],[293,55,12],[304,67,16]].forEach((b,i)=>{
+    R('k',b[0],b[1],b[2],86-b[1]);R('K',b[0],b[1],b[2],1);
+    for(let j=0;j<4;j++){const wx=b[0]+2+2*Math.floor(hsh(i*9+j)*(b[2]-4)/2),wy=b[1]+3+3*Math.floor(hsh(i*9+j+40)*(78-b[1])/3);if(hsh(i*7+j+3)<.6)R(hsh(i+j)<.5?'y':'8',wx,wy,1,1)}
+    if(i%2===0)R('k',b[0]+4,b[1]-5,1,5)});
+  /* fence */
+  for(let i=0;i<12;i++){const x=212+i*9,t=84+(i%2);R('n',x,t,8,118-t);R('h',x,t,8,1);R('N',x+8,t,1,118-t);R('N',x+2+(i*5)%4,t+8+(i*7)%9,1,5+(i*3)%6)}
+  R('N',212,91,108,2);R('N',212,109,108,2);
+  for(let i=0;i<12;i++){R('k',215+i*9,91,1,1);R('k',215+i*9,109,1,1)}
+  R('k',212,94,28,15);R('w',213,95,26,13);TX('BEWARE',226,97,'r',1,.5);TX('OF DOG',226,103,'k',1,.5);
+  R('k',299,99,3,3);R('N',300,100,1,1);
+  /* the building: bricks, ledge, foundation */
+  R('D',0,17,212,101);
+  for(let r=0;r<17;r++)for(let c=-1;c<16;c++){
+    const x=c*14+(r%2?7:0),x0=Math.max(0,x),x1=Math.min(211,x+13),y=17+r*6,h=hsh(r*31+c*7);
+    if(x1>x0){const ch=h<.13?'j':h<.27?'B':'b';R(ch,x0,y,x1-x0,5);if(ch==='b'&&hsh(r*13+c)<.4)R('j',x0,y,x1-x0,1)}}
+  R('B',209,17,3,101);R('D',211,17,1,101);
+  R('A',0,111,212,7);R('i',0,111,212,1);R('D',0,117,212,1);
+  R('l',0,14,214,3);R('m',0,14,214,1);R('d',0,16,214,1);
+  /* drainpipes, fire-escape ladder */
+  [27,205].forEach(x=>{R('l',x-2,17,4,99);R('m',x-2,17,1,99);R('d',x+1,17,1,99);for(let y=24;y<112;y+=22){R('d',x-3,y,6,2);R('m',x-3,y,6,1)}R('l',x-2,114,8,4);R('d',x+5,114,1,4);R('k',x+6,115,1,2)});
+  R('l',119,17,2,93);R('l',128,17,2,93);R('m',119,17,1,93);R('m',128,17,1,93);
+  for(let y=20;y<110;y+=5)R(y%10?'m':'G',121,y,7,1);
+  R('d',112,62,24,2);R('m',112,62,24,1);R('d',112,56,1,6);R('d',135,56,1,6);R('d',112,56,24,1);
+  /* the lit window, with curtains */
+  R('N',38,28,28,28);R('n',38,28,28,1);R('y',40,30,24,24);R('8',40,44,24,10);
+  R('r',40,30,5,24);R('r',59,30,5,24);R('R',42,30,1,24);R('R',44,30,1,22);R('R',59,30,1,22);R('R',61,30,1,24);
+  R('N',51,30,2,24);R('N',40,41,24,2);R('m',36,56,32,2);R('G',36,56,32,1);R('d',38,58,2,2);R('d',64,58,2,2);
+  /* the dark window with a plant */
+  R('N',162,26,26,24);R('n',162,26,26,1);R('U',164,28,22,20);R('1',164,28,22,3);
+  for(let y=31;y<48;y+=3)R('A',164,y,22,1);R('s',180,30,1,1);R('s',179,31,1,1);R('u',167,38,2,1);
+  R('N',174,28,2,20);R('m',160,50,30,2);R('G',160,50,30,1);P('plant',178,44);
+  /* poster */
+  R('F',73,49,42,40);R('f',74,50,40,38);R('c',74,50,40,1);R('k',76,51,1,1);R('k',111,51,1,1);
+  TX('LOST:',94,54,'r',1,.5);P('wifi',89,61);
+  for(let i=0;i<10;i++)R('r',88+i,70-i,2,1);
+  TX('INTERNET',94,72,'k',1,.5);TX('REWARD',94,79,'r',1,.5);
+  for(let i=0;i<7;i++)R('F',78+i*5,85,1,3);R('D',111,85,3,3);
+  /* neon frame (the letters are drawn live), router, its display, cable */
+  R('k',70,26,52,17);R('K',71,27,50,15);
+  R('k',154,17,1,40);P('router',148,55);R('k',139,66,42,9);R('K',140,67,40,7);
+  /* graffiti */
+  TX('TRASH',151,82,'T',2);TX('TRASH',150,81,'t',2);TX('PANDAS',147,95,'V',2);TX('PANDAS',146,94,'v',2);
+  R('t',156,91,1,3);R('t',171,91,1,2);R('v',160,104,1,3);R('v',183,104,1,2);R('v',148,90,2,2);R('t',196,84,2,2);
+  /* lamp post with the arm the wire hangs from */
+  R('l',303,17,3,101);R('m',303,17,1,101);R('d',301,112,7,6);R('m',301,112,7,1);R('l',266,17,38,2);R('m',266,17,38,1);R('d',271,19,1,2);R('d',276,19,1,2);R('d',269,21,10,2);R('k',269,23,10,1);
+  /* ground: curb, asphalt, cracks, manhole, puddle, litter */
+  R('G',0,118,W,1);R('m',0,119,W,2);R('l',0,121,W,2);R('D',0,123,W,1);
+  for(let x=13;x<W;x+=27)R('l',x,119,1,2);
+  R('S',0,124,W,46);
+  for(let i=0;i<52;i++){const x=Math.floor(hsh(i+900)*(W-8)),y=126+Math.floor(hsh(i+950)*41),w=3+Math.floor(hsh(i+990)*6);R('W',x,y,w,1);if(hsh(i+70)<.55)R('W',x+1,y+1,w-2,1)}
+  for(let i=0;i<170;i++){const x=Math.floor(hsh(i+200)*W),y=125+Math.floor(hsh(i+400)*44);R(hsh(i)<.5?'D':'E',x,y,hsh(i+7)<.3?2:1,1)}
+  for(let i=0;i<64;i++)R('Z',Math.floor(hsh(i+1200)*W),126+Math.floor(hsh(i+1300)*43),1,1);
+  for(let x=0;x<W;x++)if(x%46<31&&hsh(x*3+5)<.72)R('Q',x,125,1,1);                 /* what is left of a yellow line along the curb */
+  /* cracks: a dark line with a worn light lip under it */
+  [[[40,140],[41,141],[42,141],[43,142],[44,143],[44,144],[45,145],[46,145],[47,146],[43,143],[42,144],[41,145]],
+   [[230,160],[231,161],[232,161],[233,162],[234,162],[235,163],[236,163],[237,164]],
+   [[280,134],[281,135],[282,135],[283,136],[284,137],[285,137]],
+   [[196,138],[197,139],[198,139],[199,140],[200,141],[200,142],[201,143],[202,143],[203,144],[204,144],[199,141],[198,142],[197,143]],
+   [[246,146],[247,147],[248,147],[249,148],[250,149],[251,149],[252,150],[253,151],[253,152],[254,153],[255,153]],
+   [[8,152],[9,153],[10,153],[11,154],[12,155],[13,155],[14,156]],
+   [[136,164],[137,165],[138,165],[139,166],[140,166],[141,167]]].forEach(cr=>{cr.forEach(q=>R('E',q[0],q[1]+1,1,1));cr.forEach(q=>R('X',q[0],q[1],1,1))});
+  /* the manhole: a lit top rim, a shadow under it */
+  R('X',103,158,24,9);R('m',104,158,22,1);R('l',104,165,22,1);R('l',103,159,1,6);R('l',126,159,1,6);R('A',104,159,22,6);R('G',104,158,3,1);R('i',104,159,22,1);
+  for(let x=106;x<126;x+=4)R('X',x,160,2,4);
+  /* litter in color: a crushed can, leaves, a bottle cap, gum, a wrapper, cigarette ends, an oil stain */
+  R('r',112,140,3,2);R('R',112,141,3,1);R('w',113,140,1,1);
+  R('t',148,151,2,1);R('T',149,152,2,1);R('t',30,166,2,1);R('T',31,165,1,1);R('t',300,146,1,2);
+  R('u',90,150,2,2);R('s',90,150,1,1);R('P',215,131,2,1);R('v',14,145,2,2);R('V',15,146,1,1);
+  R('Y',268,150,3,2);R('h',269,150,1,1);R('o',240,165,3,1);R('O',241,166,2,1);
+  R('w',185,147,2,1);R('o',187,147,1,1);R('w',52,138,2,1);R('o',51,138,1,1);
+  R('G',255,138,4,3);R('g',256,139,2,1);R('g',255,140,3,1);
+  R('X',70,162,9,2);R('X',72,161,5,1);R('V',73,162,3,1);R('U',76,163,2,1);
+  [[164,24],[160,32],[158,36],[158,36],[162,28]].forEach((q,i)=>R('U',q[0],156+i,q[1],1));
+  R('u',162,157,8,1);R('u',176,159,10,1);R('s',170,158,3,1);R('4',183,157,2,1);R('s',166,160,2,1);
+  P('bottle',62,161);P('banana',203,161);P('fish',82,128);P('bone',36,151);P('slice',292,160);R('G',135,131,3,2);R('w',248,159,2,2);R('h',20,160,4,3);R('N',20,160,4,1);
+  return c;
+}
+const BG={lit:null,night:null,lamp:null},BG0={};
+const bgOf=v=>S.mode==='title'?(BG0[v]||(BG0[v]=paintBG(v,true))):BG[v];
+function tabC(i,style){
+  const key='tab'+i+style;let c=cache.get(key);if(c)return c;
+  c=mk(TABW,12);const g=c.getContext('2d'),on=style==='on';
+  if(style==='lost'){ /* carried off: no tab any more, its name dim with a line through it */
+    g.fillStyle='#9a3348';g.fillRect(TAB_NAME-2,5,textW(TABS[i][0])+4,1);
+    g.drawImage(spr(TABS[i][1],'#55527a'),TAB_ICON,3);text(g,TABS[i][0],TAB_NAME,3,'#8f8cb6');
+    cache.set(key,c);return c}
+  g.fillStyle=on?'#d9dcea':'#454060';g.fillRect(1,0,TABW-2,12);g.fillRect(0,1,TABW,11);
+  g.fillStyle=on?'#ffffff':'#5a5478';g.fillRect(1,0,TABW-2,1);
+  g.fillStyle=on?'#a9adc2':'#33304a';g.fillRect(TABW-1,1,1,11);
+  put(g,TABS[i][1],TAB_ICON,4,'lit');text(g,TABS[i][0],TAB_NAME,4,on?'#221f38':'#c4c8dc');
+  cache.set(key,c);return c;
+}
+
+/* ---------- the sim ---------- */
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let S=null,games=0,vn=1;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v;
+function fresh(seed){
+  vn=1;
+  S={mode:'title',prev:'play',seed:seed>>>0,rng:mulberry(seed>>>0),t:0,nt:0,night:1,score:0,caught:0,found:0,nightCaught:0,need:4,finds:0,
+    combo:1,comboT:0,beam:{x:160,y:100},kv:0,dim:0,flashT:0,R:CFG.titleR,speed:CFG.speed,tempo:1,onMax:2,
+    tabs:[0,1,2,3,4].map(i=>({state:ROWS&&!TABS[i][2]?'none':'here',wob:0,by:0,fx:0,fy:0,ft:0})),
+    racs:[],nextId:1,occ:SPOTS.map(()=>0),spawnT:.3,first:true,
+    thiefT:0,thiefDone:false,alertT:0,
+    pom:null,pomAt:1,pomDone:false,freezeT:0,
+    cat:null,catT:2,ev:0,evT:3,evNext:'cart',
+    words:[],parts:[],pops:[],shake:0,bannerT:0,overT:0,hint:'',hintT:0,gag:0,clear:false,manual:false,nightT:0,
+    pr:{can:[0,1,2,3].map(()=>({wob:0,tip:0})),box:{wob:0},dump:{wob:0},tv:{wob:0},fence:{wob:0},cart:{x:76,fy:158,gone:false,vx:0},cone:{gone:false},pizza:{gone:false},piles:[]},
+    stat:{nights:0},note:null,best0:posted,tl:{dig:.5,dust:0,said:false}};
+  setNight(1);S.R=CFG.titleR;S.onMax=3;
+}
+function setNight(n){
+  S.night=n;S.nt=0;S.nightCaught=0;S.finds=0;S.clear=false;
+  S.need=Math.min(CFG.needBase+n,CFG.needMax);
+  S.onMax=Math.min(CFG.onBase+Math.floor((n-1)/2),CFG.onMax);
+  S.speed=CFG.speed;S.tempo=Math.min(CFG.tempoMax,Math.pow(CFG.tempo,n-1))*Math.pow(CFG.tempoLate,clamp(n,CFG.lateFrom,CFG.lastNight)-CFG.lateFrom);
+  S.R=Math.max(CFG.beamR-CFG.beamRStep*(n-1),CFG.beamRMin);
+  S.spawnT=.3;S.first=n===1;S.thiefDone=false;
+  /* the first one as the night's title goes ("HEY! YOUR TAB!" is drawn in its place), or a quick night never meets one */
+  S.thiefT=CFG.nightTitle*S.tempo;
+  S.pomAt=n===1?1:1+Math.floor(S.rng()*3);S.pomDone=false;
+  S.catT=2+S.rng()*3;S.evT=3+S.rng()*2;S.evNext=S.rng()<.5?'cart':'trench';
+  S.pr.cart.gone=false;S.pr.cart.x=76;S.pr.cart.vx=0;S.pr.piles=[];S.pr.cone.gone=false;S.pr.pizza.gone=false;
+  S.nightT=CFG.nightTitle;
+}
+const thiefGap=()=>CFG.thiefGap;
+const thiefMax=()=>Math.min(CFG.thiefMaxTop,CFG.thiefMax+Math.floor((S.night-1)/CFG.thiefMaxEvery));
+function startGame(){
+  const seed=S.seed,rng=S.rng,beam=S.beam,b0=best();
+  fresh(seed);S.rng=rng;S.beam=beam;S.mode='play';S.best0=b0;games++;
+  setNight(1);
+  say('Night 1. Find '+S.need+' raccoons. Hold the light on one, or press Space to flash.');
+}
+function addScore(n){
+  S.score=Math.min(CFG.scoreCap,S.score+n);
+  if(S.score>posted){posted=S.score;post({best:S.score});if(!DEW)lsSet('ftr.best',String(S.score))}
+}
+const best=()=>Math.max(posted,S?S.score:0);
+const foundShown=()=>Math.min(S.nightCaught,S.need);
+const tabsLeft=()=>S.tabs.reduce((n,t)=>n+(t.state!=='lost'&&t.state!=='none'?1:0),0);
+const comboNow=()=>S.comboT>0?S.combo:1;
+/* Pashmak's name tag: [left, top, width, height]. Where it would sit on the TV it is up to TAG_LIFT px higher (1 px a px, so no jump) */
+const TAG_LIFT=6,TV_X=150,TAG_RIM='#5a2c0c',TAG_INK='#7a3a10'; /* the tag's brown rim and ink, as in the take Pashmak comes from */
+/* out of the light Pashmak is not drawn at all, and nothing of him glows: the light finds him by landing on him, or by following his sniffing
+   (a noise word, as the raccoons' rummaging makes). He shows, with his name tag, only while the light is on him; once petted he stays shown */
+const pomShown=p=>p.lit||p.petted;
+function tagBox(p){const tw=textW('PASHMAK')+6;return[Math.round(clamp(p.x-tw/2,2,W-tw-2)),p.y-36-Math.round(clamp(31-Math.abs(p.x-TV_X),0,TAG_LIFT)),tw,9]}
+/* the one line under the tab strip: a theft going on (yellow) or, with none going on, how the last one ended (green, red).
+   A tab that can still be saved is never hidden by another tab's ending */
+/* told: those the alert line names (all of them: one that sneaks to the sidebar can only be stopped out there, so it is named at once) */
+function stealing(told){const n=[];for(const r of S.racs)if(r.kind==='thief'&&alive(r)&&r.tab>=0&&(r.state==='tug'||r.state==='raid'||r.carry))n.push(TABS[r.tab][0]);return n}
+/* the tabs thieves are after: on their way to one, at it, or off with it */
+function after(){const n=[];for(const r of S.racs)if(r.kind==='thief'&&alive(r)&&r.tab>=0)n.push(TABS[r.tab][0]);return n}
+function alertLine(){
+  if(S.mode!=='play'&&S.mode!=='banner'&&S.mode!=='paused')return null;
+  const n=stealing(true);
+  if(!n.length){ /* the night's count is in and it goes on: say why */
+    const a=S.clear?after():n;if(!a.length)return S.note||null;
+    return{kind:'after',col:'#ffd84a',s:a.length>1?'RACCOONS ARE AFTER '+a.length+' TABS! FIND THEM!':'A RACCOON IS AFTER '+a[0]+'! FIND IT!'}}
+  /* one theft is named with what to do, two are both named, three (late nights) are counted: three names do not fit the line */
+  return{kind:'steal',col:'#ffd84a',s:n.length>2?'RACCOONS ARE STEALING '+n.length+' TABS! LIGHT THEM UP!':n.length>1?'RACCOONS ARE STEALING '+n[0]+' AND '+n[1]+'!':'A RACCOON IS STEALING '+n[0]+'! LIGHT IT UP!'};
+}
+function note(kind,s,col,life){S.note={kind,s,col,t:life}}
+/* said after one theft ends while another goes on: the tab that can still be saved */
+function stillStealing(r){const n=[],w=[];for(const q of S.racs)if(q!==r&&q.kind==='thief'&&alive(q)&&q.tab>=0)(q.state==='tug'||q.state==='raid'||q.carry?n:w).push(TABS[q.tab][0]);
+  if(!n.length)return!S.clear||!w.length?'':w.length>1?' Raccoons are still after '+w.length+' tabs. Find them.':' A raccoon is still after '+w[0]+'. Find it.'; /* one on its way holds the night open */
+  return n.length>1?' Raccoons are still stealing '+n.slice(0,-1).join(', ')+' and '+n[n.length-1]+'. Light them up.':n.length?' A raccoon is still stealing '+n[0]+'. Light it up.':''}
+/* words and numbers never land on each other, on the name tag or on the alert line: a new one moves up (or down) to a free row.
+   A box is the room a thing takes while it floats up: [left, top, right, bottom] */
+function taken(){
+  const out=[];
+  for(const w of S.words){const hw=textW(w.s)/2+2,y=w.y-w.t*w.v;out.push([w.x-hw,y-(w.life-w.t)*w.v-2,w.x+hw,y+7])}
+  for(const q of S.pops){const hw=textW(q.s)+2,y=q.y-q.t*CFG.popRise;out.push([q.x-hw,y-(.8-q.t)*CFG.popRise-2,q.x+hw,y+(q.t<.12?12:7)])}
+  const p=S.pom;if(p&&pomShown(p)&&p.x>-10&&p.x<W+10){const b=tagBox(p);out.push([b[0]-2,b[1]-2,b[0]+b[2]+2,b[1]+b[3]+3])}
+  if(alertLine())out.push([0,TOP,W,TOP+11]);
+  return out;
+}
+/* near: a noise word, which drifts little, is stacked in closer rows (7 px apart, not 9), up before down */
+function freeRow(x,y,hw,rise,h,lo,hi,near){
+  const bs=taken();
+  for(const d of near?[0,-7,-14,-21,-28,7,14,21,28]:[0,-9,-18,-27,9,18,27]){const yy=y+d;if(yy<lo||yy>hi)continue;
+    if(!bs.some(b=>x-hw<b[2]&&x+hw>b[0]&&yy-rise-2<b[3]&&yy+h>b[1]))return yy}
+  return y;
+}
+/* a word floats up v px a second: 10, or `rise` px in its whole life (a look only: nothing in the sim reads where a word is) */
+function word(x,y,s,col,life,rise){
+  life=life||.9;const v=rise?rise/life:10;x=clamp(x,textW(s)/2+3,W-textW(s)/2-3);y=freeRow(x,clamp(y,TOP+8,HUD-10),textW(s)/2+2,life*v,7,TOP+8,HUD-10,!!rise);
+  S.words.push({x,y,s,col:col||'w',t:0,life,v});if(S.words.length>14)S.words.shift();
+}
+/* a noise next to what made it: `top` is the top row of that prop or raccoon. The word's rim ends noiseGap clear rows
+   over it and it drifts up only noiseRise px, so it stays within about 8 px. Clamped to the board, and stacked clear of
+   other words, as every word is */
+function noiseWord(x,top,s,col,life){word(x,top-6-CFG.noiseGap,s,col,life,CFG.noiseRise)}
+/* the top row of a hiding place as it is drawn (the TV's aerial, the dumpster's lid, the top box, a fence plank) */
+const propTop=s=>s.top-(s.k==='tv'||s.k==='dump'?3:s.k==='box'||s.k==='fence'?1:0);
+function pop(x,y,s,col){
+  x=clamp(x,14,W-14);y=freeRow(x,clamp(y,TOP+10,HUD-12),textW(s)+2,.8*CFG.popRise,12,TOP+10,HUD-12);
+  S.pops.push({x,y,s,col:col||'y',t:0});
+}
+/* small flying bits: sprite name or palette character */
+function bit(x,y,vx,vy,what,life,g){S.parts.push({x,y,vx,vy,what,t:0,life:life||.6,g:g===undefined?260:g});if(S.parts.length>90)S.parts.shift()}
+/* visual-only chance: its own counter, so effects never move the sim's dice */
+const vr=()=>hsh(vn++);
+function dust(x,y,n){for(let i=0;i<(n||3);i++)bit(x+(vr()-.5)*8,y-1,(vr()-.5)*46,-10-vr()*22,'dust',.38,40)}
+function stars(x,y,n){for(let i=0;i<(n||7);i++){const a=i/(n||7)*6.283+vr();bit(x,y,Math.cos(a)*(50+vr()*30),Math.sin(a)*(50+vr()*30)-12,i%2?'star':'spark',.45,90)}}
+function litter(x,y,dir){const L=['banana','fish','bottle','bone','slice','F','w','h'];bit(x,y,(dir||1)*(20+vr()*50),-70-vr()*50,L[Math.floor(vr()*L.length)],.8)}
+/* hearts rise on both sides of the dog, clear of the name tag over its head */
+function hearts(x,y){for(let i=0;i<6;i++){const d=i%2?1:-1;bit(x+d*(23+vr()*6),y-vr()*8,d*(4+vr()*12),-30-vr()*24,'heart',.9,-6)}}
+function clang(i,quiet){
+  const s=SPOTS[i],p=s.k==='can'?S.pr.can[s.i]:S.pr[s.k];p.wob=.35;
+  if(!quiet){const w=CLANGS[s.k];noiseWord(s.x,propTop(s),w[Math.floor(S.rng()*w.length)]);sfx('clang')}
+  if(s.k!=='fence')litter(s.x,s.top,S.rng()<.5?-1:1);
+}
+const alive=r=>r.state!=='found'&&r.state!=='leave'&&!r.dead;
+const isScamp=r=>r.kind==='scamp'||r.kind==='cone'||r.kind==='box'||r.kind==='coat';
+function mkRac(kind,x,y){
+  const r={id:S.nextId++,kind,x,y,gy:y,dir:x<W/2?1:-1,state:'dash',t:0,ct:0,bt:0,gx:x,goY:y,spot:-1,lit:false,seen:false,unlit:9,fz:0,hold:0,
+    frozen:false,walk:0,sq:0,vy:0,tab:-1,route:0,carry:false,hat:kind==='cone'||kind==='box'?kind:'',flag:false,ph:S.rng()*3,dead:false,cx:x,cy:y-7};
+  S.racs.push(r);return r;
+}
+function freeSpot(r){if(r.spot>=0&&S.occ[r.spot]===r.id)S.occ[r.spot]=0;r.spot=-1}
+/* would the straight way from the raccoon to (gx,gy) lead through the light? */
+function throughLight(r,gx,gy){
+  const b=S.beam,ax=r.x,ay=r.y-7,dx=gx-ax,dy=gy-r.y,l=dx*dx+dy*dy,u=l?clamp(((b.x-ax)*dx+(b.y-ay)*dy)/l,0,1):0;
+  return Math.hypot(ax+u*dx-b.x,ay+u*dy-b.y)<S.R+CFG.lightEdge+3;
+}
+function pickGoal(r,want){
+  const last=r.spot;freeSpot(r);
+  if(r.hat){ /* a hat on its head: it walks into things, and not into the same thing twice running */
+    let i=want!==undefined?want:Math.floor(S.rng()*4);if(want===undefined&&i===r.bonk)i=(i+1)%4;
+    const s=SPOTS[i],side=r.x<s.x?-1:1;r.bonk=i;r.gx=s.x+side*13;r.goY=clamp(s.fy+3,GROUND+2,164);return}
+  /* it keeps out of the light: a place whose way leads through the beam is not picked while another will do. With the
+     light parked on the ground a raccoon so stays on its own side and busy there, and does not shuttle at the rim */
+  const free=[];for(let i=0;i<SPOTS.length;i++)if(!S.occ[i]&&!(SPOTS[i].k==='can'&&S.pr.can[SPOTS[i].i].tip>0)&&i!==last&&!throughLight(r,SPOTS[i].x,SPOTS[i].fy-1))free.push(i); /* and never straight back into the place it just left */
+  if(want!==undefined||(free.length&&S.rng()<.72)){
+    const i=want!==undefined?want:free[Math.floor(S.rng()*free.length)];S.occ[i]=r.id;r.spot=i;r.gx=SPOTS[i].x;r.goY=SPOTS[i].fy-1}
+  else{let k=0;do{r.gx=26+S.rng()*268;r.goY=130+S.rng()*32}while(++k<6&&throughLight(r,r.gx,r.goY));
+    /* nothing clear: a few steps on its own side, away from the light */
+    if(k>=6&&throughLight(r,r.gx,r.goY)){r.gx=clamp(r.x+(r.x<S.beam.x?-1:1)*(4+S.rng()*14),CFG.wallX+4,W-CFG.wallX-4);r.goY=clamp(r.y+(r.y-7<S.beam.y?-1:1)*S.rng()*8,GROUND+2,164)}}
+}
+/* an edge the light is not on */
+function darkEdge(){const b=S.beam.x;return b<110?1:b>210?-1:(S.rng()<.5?1:-1)}
+/* it starts over the board's top on a drainpipe and slides down it to the ground (state drop), then goes on as it would have */
+function downPipe(r,x){r.x=x;r.y=TOP-2;r.gy=GROUND+2;r.dir=x<W/2?1:-1;r.state='drop';word(x,TOP+26,'CLINK','',0,CFG.noiseRise)}
+function spawnScamp(kind,side,wild){
+  side=side||darkEdge();
+  const u=S.rng(),r=mkRac(kind||'scamp',side>0?W+16:-16,128+u*32);r.gy=r.y;
+  if(r.hat==='cone')S.pr.cone.gone=true;if(r.hat==='box')S.pr.pizza.gone=true;
+  pickGoal(r);
+  /* or down a drainpipe (wild: one the night sent, not one somebody placed; and never one with a hat on) */
+  if(wild&&!r.hat&&inShare(u,CFG.pipeIn))downPipe(r,PIPES[S.beam.x<(PIPES[0]+PIPES[1])/2?1:0]);
+  return r;
+}
+/* the real seconds a thief out at Dew's sidebar has the tab before it is away with it: back on the board, off by the
+   window's far edge, or up the gutter and over the window's top */
+const backOf=r=>r.top?CFG.topBack:r.sneak?CFG.sneakBack:CFG.raidBack;
+/* out by the board's left edge to its tab's row in Dew's sidebar */
+function toRow(r){r.state='raid';r.t=Math.max(CFG.raidTime,CFG.raidMin*(S.tempo||1));S.note=null;
+  if(S.mode==='play'){S.alertT=2.4;say('Hey! A raccoon went to the sidebar for your tab '+TABS[r.tab][0]+(RM?'. Catch it on its way back.':'. Point the light at it there, or catch it on its way back.'))}}
+function spawnThief(tab,scripted){
+  if(tab===undefined){const free=[];S.tabs.forEach((t,i)=>{if(t.state==='here'&&!t.by&&rowSeen(i))free.push(i)});if(!free.length)return null;tab=scripted?(free.indexOf(1)>=0?1:free[0]):free[Math.floor(S.rng()*free.length)]}
+  let route=0;ROUTES.forEach((x,i)=>{if(Math.abs(x-tabCx(tab))<Math.abs(ROUTES[route]-tabCx(tab)))route=i});
+  if(ROWS){ /* in from the right, across the board to the sidebar's edge: it can be caught all the way */
+    const uy=S.rng(),r=mkRac('thief',W+16,GROUND+2+Math.floor(uy*30));r.state='toSide';r.tab=tab;r.route=0;r.gy=r.y;r.dir=-1;S.tabs[tab].by=r.id;
+    /* or straight to the row from the window's far edge, unseen on the board (never night 1's first, which teaches) */
+    let u;if(!scripted&&!S.manual&&(u=S.rng())<CFG.sneak&&!RM){const k=S.tempo||1; /* not with Reduce Motion: Dew runs no raccoon in its sidebar then, so one that is never on the board could not be stopped (the draw is still made) */r.x=-16;r.state='raid';r.sneak=true;
+      r.top=u<CFG.sneak*CFG.sneakTop; /* down the gutter from the window's top (the same draw: no other raccoon's luck changes) */
+      r.t=Math.max(CFG.raidTime,CFG.raidMin*k)+(backOf(r)-CFG.raidBack)*k; /* it has the tab as soon as any other, then its own time to get away */
+      if(S.mode==='play'){S.alertT=2.4;say('Hey! A raccoon is '+(r.top?'climbing down':'sneaking')+' to the sidebar for your tab '+TABS[tab][0]+'. Point the light at it there.')}}
+    /* or onto the board down the pipe by TRASH PANDAS, and from there to the sidebar's edge */
+    else if(!scripted&&!S.manual&&inShare(uy,CFG.pipeIn)){const gy=r.y;downPipe(r,PIPES[1]);r.gy=gy;r.dir=-1}
+    /* night 1's is at the sidebar's edge already, unseen in the dark: straight out to its row, and back in over the
+       board with the tab. So the first night shows a tab taken, and how to get it back */
+    else if(scripted){r.x=-16;toRow(r)}
+    return r}
+  const side=scripted?(ROUTES[route]<W/2?-1:1):darkEdge(),r=mkRac('thief',side>0?W+16:-16,GROUND+2);
+  r.state='toClimb';r.tab=tab;r.route=route;r.gy=GROUND+2;r.quick=!!scripted;S.tabs[tab].by=r.id;return r;
+}
+function spawnCart(){
+  const c=S.pr.cart;if(c.gone)return null;
+  const r=mkRac('cart',c.x,c.fy);r.state='roll';r.dir=c.x<W/2?1:-1;r.t=14;r.ct=.2;S.ev=r.id;noiseWord(r.x,r.y-18,'VROOM!');return r;
+}
+function spawnTrench(side){
+  side=side||darkEdge();const r=mkRac('trench',side>0?W+12:-12,138+S.rng()*18);r.state='stroll';r.dir=-side;S.ev=r.id;return r;
+}
+function spawnCat(){S.cat={x:W+10,y:85,dir:-1,state:'walk',gx:228+S.rng()*84,t:0,life:11+S.rng()*4,hold:0,lit:false,walk:0,meowed:false,cx:0,cy:0}}
+function spawnPom(side){
+  side=side||(S.rng()<.5?1:-1);
+  S.pom={x:side>0?W+20:-20,y:160,dir:-side,state:'trot',t:0,sitX:Math.round(120+S.rng()*80),sat:false,petted:false,hold:0,lit:false,walk:0,sq:0,ct:CFG.pomSniff*.5,cx:0,cy:0};
+}
+/* the point a light or a click aims at, and the half-size of its box */
+function center(r){
+  switch(r.state){
+    case'hide':case'peek':{const s=SPOTS[r.spot];return[s.x,s.top+1]}
+    case'climb':case'shimmy':case'tug':case'back':case'slide':case'drop':return[r.x,r.y-11];
+    case'carry':return[r.x,r.y-9];
+  }
+  if(r.kind==='cart')return[r.x-r.dir*5,r.y-11];
+  if(r.kind==='trench')return[r.x,r.y-15];
+  return[r.x,r.y-7];
+}
+const boxOf=r=>r.kind==='cart'?[CFG.flashBox+10,CFG.flashBox+2]:r.kind==='trench'?[CFG.flashBox,CFG.flashBox+6]:[CFG.flashBox,CFG.flashBox];
+const onBoard=(x,y)=>x>=2&&x<=W-2&&y>=TOP+1&&y<=HUD-1;
+/* a target for the light and for a flash (r.cx, r.cy are its center). A raccoon already found, or leaving, is none */
+const catchable=r=>alive(r)&&r.kind!=='trench'&&!r.ghost&&onBoard(r.cx,r.cy);
+/* what __raccoonState publishes as `catchable`: one real click at its place, now, adds exactly 1 to `caught`. So it is
+   false while a click would do something else: the light is dimmed after a miss, or the mode is not play */
+const clickCatches=r=>S.mode==='play'&&S.dim<=0&&catchable(r);
+/* the least time a thief takes from pulling its tab to leaving the board: its whole way out, lit all the way (so at its
+   fastest). Its tug is as long as it takes to make the rescue window CFG.minSteal */
+function wayOut(r){const v=S.speed*CFG.boltMul,rx=ROUTES[r.route];
+  return Math.abs(tabCx(r.tab)-rx)/(v*.8)+(GROUND+2-LEDGE)/(v*CFG.slideMul)+(rx<W/2?rx-2:W-2-rx)/(v*CFG.carryMul)}
+const tugFor=r=>Math.max(CFG.tugTime,CFG.minSteal+CFG.stealPad-wayOut(r));
+
+function moveTo(r,gx,gy,v,dt){
+  const dx=gx-r.x,dy=gy-r.y,d=Math.hypot(dx,dy),s=v*dt;
+  if(Math.abs(dx)>.5)r.dir=dx>0?1:-1;r.walk+=s;
+  if(d<=s){r.x=gx;r.y=gy;return true}
+  r.x+=dx/d*s;r.y+=dy/d*s;return false;
+}
+function releaseTab(r,fly){
+  if(r.tab<0)return;const t=S.tabs[r.tab];
+  if(t.by===r.id){t.by=0;const nm=TABS[r.tab][0];
+    if(t.state==='held'&&fly){t.state='fly';t.fx=r.x-TABW/2;t.fy=r.y-32;t.ft=0;sfx('back');note('back',nm+' IS BACK!',PAL.e,CFG.backNote)}
+    else if(r.state==='tug'&&fly)note('back',nm+' IS SAFE!',PAL.e,CFG.backNote)}
+  r.carry=false;
+}
+function find(r,flash){
+  const n=r.kind==='cart'?2:1;
+  for(let i=0;i<n;i++){S.combo=S.comboT>0?Math.min(CFG.comboMax,S.combo+1):1;S.comboT=CFG.comboWindow}
+  const pts=(CFG.ptsFind*n+(flash?CFG.ptsFlash:0)+(r.kind==='thief'?CFG.ptsThief:0)+(r.kind==='coat'?CFG.ptsCoat:0))*S.combo;
+  addScore(pts);S.caught++;S.found+=n;S.nightCaught+=n;S.finds++; /* one find is one catch; the cart's two raccoons both count toward the night */
+  pop(r.cx,r.cy-15,'+'+pts);stars(r.cx,r.cy,8);sfx('find');S.shake=Math.max(S.shake,.08);
+  if(r.kind==='thief'){const had=r.carry||r.state==='tug';const nm=TABS[r.tab][0],held=r.carry;releaseTab(r,true);word(r.cx,r.cy-31,held?'GOT IT BACK!':had?'HANDS OFF!':'NICE TRY!','e');say((held?nm+' is back! Tab thief found.':had?nm+' is safe! Tab thief found.':'Tab thief found.')+stillStealing(r));
+    /* the climb warning goes with the last thief */
+    if(!S.racs.some(q=>q!==r&&q.kind==='thief'&&alive(q)))S.alertT=0}
+  else if(r.kind==='cart'){
+    word(r.cx,r.cy-31,'JOYRIDE OVER!','e');say('Joyride over: two raccoons found.');
+    const c=S.pr.cart;c.x=r.x;c.vx=r.dir*S.speed*.9;
+    const p=mkRac('scamp',r.x-r.dir*17,r.y);p.ghost=true;p.state='found';p.t=.45;p.flag=true;p.cx=p.x;p.cy=p.y-7;
+    r.x+=r.dir*2;r.y-=6;r.gy=c.fy;r.kind='scamp';r.flag=true;S.ev=0;
+  }
+  else if(r.kind==='coat')word(r.cx,r.cy-31,'BUSTED!','e'); /* the joke is told once, when the coat drops */
+  else if(r.hat)word(r.cx,r.cy-31,r.hat==='cone'?'CONE HEAD!':'BOX HEAD!','e');
+  else if(S.finds===1&&games<=1)word(r.cx,r.cy-31,'FOUND!','e');
+  if(r.hat){bit(r.cx,r.cy-10,-r.dir*30,-90,r.hat==='cone'?'hat_cone':'hat_box',.9);if(r.hat==='cone')S.pr.cone.gone=false;else S.pr.pizza.gone=false;r.hat=''}
+  if(r.state==='hide'||r.state==='peek'){const s=SPOTS[r.spot];r.x=clamp(s.x+(s.x<W/2?13:-13),10,W-10);r.y=r.gy=clamp(s.fy+4,GROUND+2,164)}
+  else if(r.y<GROUND){r.gy=GROUND+2}else r.gy=r.y;
+  freeSpot(r);r.state='found';r.t=.45;r.flag=true;r.hold=0;r.frozen=false;r.vy=-60;r.sq=.12;
+  if(S.combo>=3&&S.gag<=0&&S.combo%2===1){S.gag=2.6;const q=S.racs.find(q=>q!==r&&q.kind==='scamp'&&!q.ghost&&(q.state==='dash'||q.state==='rummage')&&!q.lit&&!q.frozen&&q.x>30&&q.x<W-30);
+    if(q){freeSpot(q);q.state='taunt';q.t=1.3;noiseWord(q.x,q.y-14,'NYAH NYAH!')}}
+  if(S.nightCaught>=S.need&&!S.clear){S.clear=true;
+    if(!stealing().length){const a=after();if(a.length)say('All found, but '+(a.length>1?'raccoons are still after '+a.length+' tabs. Find them.':'a raccoon is still after '+a[0]+'. Find it.'))}}
+}
+function reveal(r){ /* the trench coat: two raccoons were in it */
+  r.dead=true;S.ev=0;S.pr.piles.push({x:r.x,y:r.y});word(r.x,r.y-36,'NOT A PERSON!','e');stars(r.x,r.y-16,6);sfx('clang');say('That was not a person: two raccoons in a coat.');S.shake=Math.max(S.shake,.1);
+  for(const d of[-1,1]){const q=mkRac('coat',r.x+d*5,clamp(r.y+d*3,GROUND+2,164));q.gy=q.y;q.dir=d;q.state='bolt';q.seen=true;q.bt=0;q.forced=.5}
+}
+function pet(p){
+  p.petted=true;p.hold=0;addScore(CFG.ptsPet);pop(p.cx,tagBox(p)[1]-15,'+'+CFG.ptsPet,'P');hearts(p.cx,p.cy-8);word(p.cx+p.dir*30,p.cy+3,'WOOF!','P',0,CFG.noiseRise);sfx('bark');sfx('pet');
+  S.freezeT=Math.max(S.freezeT,CFG.freeze);
+  /* only what is on the board: one still walking in keeps walking, or it would stand frozen where no light and no click reach it */
+  for(const r of S.racs)if(alive(r)&&onBoard(r.cx,r.cy)){r.frozen=true;if(r.state==='hide'){r.state='peek';r.t=1}}
+  p.state='bark';p.t=.8;p.sq=.12;
+  if(games<=1&&!S.petHint){S.petHint=true;S.hint='GOOD BOY! RACCOONS FROZEN!';S.hintT=2.8} /* said once, the first time (he is found by accident), and gone before the freeze (3 s) is */
+  say('Pashmak barks: every raccoon freezes.');
+}
+function meow(c){c.meowed=true;c.hold=0;c.state='arch';c.t=.9;S.combo=1;S.comboT=0;noiseWord(c.cx,c.y-13,'MEOW!','y');pop(c.cx,c.cy-26,'NOT A RACCOON','G');sfx('meow');say('That is the cat. No points.')}
+/* a thief out at the sidebar goes away with nothing (its tab's row is out of sight): the tab is where it was, and the
+   alert ends with the last thief */
+function giveUp(r){if(r.tab<0)return;const t=S.tabs[r.tab],nm=TABS[r.tab][0];if(t.state==='held')t.state='here';t.by=0;r.carry=false;r.tab=-1;
+  if(r.sneak)r.dead=true;else{r.state='leave';r.dir=-1}
+  if(!S.racs.some(q=>q!==r&&q.kind==='thief'&&alive(q)))S.alertT=0;
+  if(S.mode==='play')say('The raccoon gave up on '+nm+': its row is out of sight.'+stillStealing(r))}
+function loseTab(r){
+  const t=S.tabs[r.tab];t.state='lost';t.by=0;S.combo=1;S.comboT=0;if(!RM)S.shake=.3;sfx('lost');
+  const nm=TABS[r.tab][0];note('gone',nm+' IS GONE!',PAL.x,CFG.goneNote);
+  word(r.x,r.y-30,'TAB GONE!','x',1.4,CFG.noiseRise); /* at the edge it left by (clamped onto the board), at the height it carried the tab */
+  const left=tabsLeft();say(nm+' is gone! A raccoon got away with it. '+left+(left===1?' tab left.':' tabs left.')+stillStealing(r));
+}
+function flash(){
+  if(S.mode!=='play'||S.dim>0)return;
+  S.flashT=.16;const b=S.beam;let best=null,bd=1e9,kind='';
+  const tryIt=(o,k,hw,hh)=>{const dx=Math.abs(o.cx-b.x),dy=Math.abs(o.cy-b.y);if(dx<=hw&&dy<=hh){const d=dx+dy;if(d<bd){bd=d;best=o;kind=k}}};
+  const racs=S.racs.filter(r=>!r.dead),p=S.pom;
+  for(const r of racs){const c=center(r);r.cx=c[0];r.cy=c[1]}
+  if(p)pomCenters(p);
+  /* 1: the nearest raccoon that can be caught whose box the light's center is on. Nothing else can take its place */
+  for(const r of racs)if(catchable(r)){const bx=boxOf(r);tryIt(r,'rac',bx[0],bx[1])}
+  /* 2: else the trench coat, or Pashmak not petted yet */
+  if(!best){
+    for(const r of racs)if(r.kind==='trench'&&onBoard(r.cx,r.cy)){const bx=boxOf(r);tryIt(r,'coat',bx[0],bx[1])}
+    if(p&&!p.petted&&onBoard(p.cx,p.cy))tryIt(p,'pom',13,11);
+  }
+  /* 3: else a raccoon already found or Pashmak already petted: no target, but a click on it is not a miss */
+  if(!best){
+    for(const r of racs)if(r.kind!=='trench'&&!catchable(r)&&onBoard(r.cx,r.cy)){const bx=boxOf(r);tryIt(r,'none',bx[0],bx[1])}
+    if(p&&p.petted&&onBoard(p.cx,p.cy))tryIt(p,'none',13,11);
+  }
+  if(kind==='rac')find(best,true);
+  else if(kind==='coat')reveal(best);
+  else if(kind==='pom')pet(best);
+  else if(kind!=='none'){
+    S.dim=CFG.missDim;sfx('miss');
+    const c=S.cat;if(c&&Math.abs(c.cx-b.x)<=11&&Math.abs(c.cy-b.y)<=11)noiseWord(c.cx,c.y-13,'HISS!','y');
+  }
+  endStep();
+}
+function pomCenters(p){p.cx=p.x;p.cy=p.y-9}
+/* who is in the light, and whose ring fills: only the nearest lit thing */
+function lightPass(dt,active){
+  const b=S.beam,R=S.R,ok=S.dim<=0;let best=null,bd=1e9,bk='';const all=[];
+  const see=(o,k,can)=>{const d=Math.hypot(o.cx-b.x,o.cy-b.y);o.lit=ok&&d<=R&&onBoard(o.cx,o.cy);all.push(o);if(o.lit&&can&&active&&d<bd){bd=d;best=o;bk=k}};
+  for(const r of S.racs){const c=center(r);r.cx=c[0];r.cy=c[1];see(r,r.kind==='trench'?'coat':'rac',catchable(r)||(r.kind==='trench'&&alive(r)))}
+  const p=S.pom;if(p){pomCenters(p);see(p,'pom',!p.petted&&S.mode==='play')}
+  const c=S.cat;if(c){c.cx=c.x;c.cy=c.y-6;see(c,'cat',!c.meowed&&c.state!=='flee')}
+  const step=dt/CFG.holdTime;
+  for(const o of all){if(o===best)o.hold=Math.min(1,o.hold+step);else o.hold=Math.max(0,o.hold-CFG.drainMul*step)}
+  if(best&&best.hold>=1){
+    if(bk==='rac')find(best,false);else if(bk==='coat')reveal(best);else if(bk==='cat')meow(best);else pet(best);
+  }
+}
+function stepRac(r,dt){
+  if(r.dead)return; /* gone in an earlier step of this frame (a fast night takes several), or between frames (Dew's drop) */
+  if(r.sq>0)r.sq-=dt;
+  if(r.state==='found'){
+    if(r.y<r.gy||r.vy<0){r.vy+=620*dt;r.y+=r.vy*dt;if(r.y>=r.gy&&r.vy>0){r.y=r.gy;r.vy=0;r.sq=.14;dust(r.x,r.y,4)}return}
+    r.t-=dt;if(r.t<=0){r.state='leave';r.dir=r.x<W/2?-1:1}
+    return;
+  }
+  if(r.state==='leave'){
+    if(r.y<GROUND+2){r.y=Math.min(GROUND+2,r.y+300*dt);r.walk+=300*dt;return} /* one up on the wall comes straight down first */
+    r.x+=r.dir*CFG.leaveSpeed*dt;r.walk+=CFG.leaveSpeed*dt;if(r.x<-26||r.x>W+26)r.dead=true;return}
+  if(r.frozen)return;
+  if(r.fz>0){r.fz-=dt;return}
+  if(r.lit){r.unlit=0;if(!r.seen){r.seen=true;r.fz=CFG.freezeFirst;if(r.state==='hide'){r.state='peek';r.t=1}return}}
+  else{r.unlit+=dt;if(r.unlit>CFG.relight)r.seen=false}
+  const sp=S.speed;
+  if(r.kind==='thief'){
+    const v=sp*(r.lit?CFG.boltMul:1),tx=tabCx(r.tab),rx=ROUTES[r.route],tb=S.tabs[r.tab];
+    switch(r.state){
+      /* the sidebar's tabs (ROWS): to the left edge, out for raidTime, back in with the tab */
+      case'drop':r.y+=v*CFG.slideMul*dt;r.walk+=v*CFG.slideMul*dt;if(r.y>=GROUND+2){r.y=GROUND+2;r.sq=.14;dust(r.x,r.y,5);r.state='toSide'}break;
+      case'toSide':if(moveTo(r,-16,r.gy,v*CFG.thiefWalkIn,dt)){ /* it hurries: the board is a long way to cross */
+        /* its tab's row has gone out of sight meanwhile: another tab whose row can be seen, or it gives up */
+        if(!rowSeen(r.tab)){const alt=S.tabs.findIndex((t,i)=>t.state==='here'&&!t.by&&rowSeen(i));
+          tb.by=0;if(alt<0){r.tab=-1;r.state='leave';r.dir=-1;break}r.tab=alt;S.tabs[alt].by=r.id}
+        toRow(r)}break;
+      case'raid':r.t-=dt;
+        /* its row went out of sight before it had the tab (the sidebar scrolled, a folder closed): it gives up. Nothing is
+           ever taken from a row the person can't see */
+        if(!r.carry&&!rowSeen(r.tab)){giveUp(r);break}
+        if(!r.carry&&r.t<=backOf(r)*(S.tempo||1)){tb.state='held';r.carry=true;sfx('theft');word(14,r.y-30,'YOINK!','x',0,CFG.noiseRise);
+          r.hurry=Math.min(CFG.grabMax,CFG.grabMul*Math.pow(CFG.grabStep,S.grabs||0));S.grabs=(S.grabs||0)+1} /* off with it, quicker each time */
+        if(r.t<=0){if(r.sneak){r.x=2;loseTab(r);r.dead=true} /* off by the window's far edge, or over its top, with it */
+          else{r.state='carry';r.dir=1;r.in=false}}break;
+      case'toClimb':if(moveTo(r,rx,GROUND+2,v*(r.quick?CFG.thiefWalkIn:1),dt)){ /* night 1's thief hurries to its pipe */r.state='climb';word(rx,GROUND-8,'CLINK','',0,CFG.noiseRise);
+        if(S.alertT<=0&&S.mode==='play'){S.alertT=2.4;say('Hey! A raccoon is climbing for your tab '+TABS[r.tab][0]+'. Light it up.')}}break;
+      case'climb':r.y-=v*CFG.climbMul*dt;r.walk+=v*dt;if(r.y<=LEDGE){r.y=LEDGE;r.state='shimmy'}break;
+      case'shimmy':{const d=tx-r.x,s=v*.8*dt;r.walk+=s;if(Math.abs(d)<=s){r.x=tx;r.state='tug';r.t=tugFor(r);S.note=null;say('A raccoon is pulling at '+TABS[r.tab][0]+'. Light it up!')}else r.x+=Math.sign(d)*s}break;
+      case'tug':r.t-=dt;r.walk+=sp*2*dt;tb.wob=.15;if(r.t<=0){tb.state='held';r.carry=true;r.state='back';sfx('theft');word(tx,TOP+24,'YOINK!','x',0,CFG.noiseRise)}break;
+      case'back':{const d=rx-r.x,s=v*.8*dt;r.walk+=s;if(Math.abs(d)<=s){r.x=rx;r.state='slide'}else r.x+=Math.sign(d)*s}break;
+      case'slide':r.y+=v*CFG.slideMul*dt;if(r.y>=GROUND+2){r.y=GROUND+2;r.sq=.14;dust(r.x,r.y,5);r.state='carry';r.dir=r.x<W/2?-1:1}break;
+      case'carry':r.x+=r.dir*v*CFG.carryMul*(r.hurry||1)*dt;r.walk+=v*(r.hurry||1)*dt;
+        /* the tab is lost, and the thief is out of the picture, the moment it can no longer be caught (its middle leaves the
+           board): the alert line and the count never offer a rescue that cannot happen, and nothing that cannot be caught is
+           left on the board to click (every half-way state of an escaping runner misleads) */
+        if(onBoard(r.x,r.y-9))r.in=true; /* (one that comes in from the sidebar is not lost before it has been on the board) */
+        else if(r.in!==false){loseTab(r);dust(r.x,r.y,4);r.dead=true}break;
+    }
+    return;
+  }
+  if(r.kind==='cart'){
+    r.x+=r.dir*sp*1.25*dt;r.walk+=sp*dt;r.t-=dt;r.ct-=dt;S.pr.cart.x=r.x;
+    if(r.ct<=0){noiseWord(r.x,r.y-18,S.rng()<.5?'SQUEAK':'WHEEE!');r.ct=1.3}
+    if((r.x<24&&r.dir<0)||(r.x>W-24&&r.dir>0))r.dir*=-1;
+    if(r.t<=0){const p=mkRac('scamp',r.x-r.dir*17,r.y);p.ghost=true;p.state='leave';p.dir=p.x<W/2?-1:1;r.kind='scamp';r.ghost=true;r.state='leave';r.dir=r.x<W/2?-1:1;S.ev=0}
+    return;
+  }
+  if(r.kind==='trench'){r.x+=r.dir*17*dt;r.walk+=17*dt;if(r.x<-16||r.x>W+16){r.dead=true;S.ev=0}return}
+  /* scamps and their hats */
+  if((r.lit||r.forced>0)&&r.state!=='bolt'&&r.state!=='ride'&&r.state!=='corner'&&r.state!=='drop'){
+    if(r.state==='hide'||r.state==='peek'){const s=SPOTS[r.spot];r.x=s.x;r.y=clamp(s.fy+3,GROUND+2,164)}
+    freeSpot(r);r.state='bolt';r.bt=0;
+  }
+  switch(r.state){
+    case'drop':r.y+=sp*CFG.slideMul*dt;r.walk+=sp*CFG.slideMul*dt;if(r.y>=GROUND+2){r.y=GROUND+2;r.sq=.14;dust(r.x,r.y,5);r.state='dash'}break;
+    case'dash':if(moveTo(r,r.gx,r.goY,sp*(r.hat?.7:1),dt)){
+        if(r.hat){clang(r.bonk,true);noiseWord(r.x,r.y-(r.hat==='cone'?20:15),'BONK!');sfx('clang');r.state='rummage';r.t=1+S.rng()*.6;r.ct=9;r.dizzy=true}
+        else if(r.spot>=0){r.state='hide';r.ducked=false;r.t=.5+S.rng()*1.1;r.ct=.05}
+        else{r.state='rummage';r.t=1.2+S.rng()*1.6;r.ct=.2;r.dizzy=false}}break;
+    case'hide':r.t-=dt;r.ct-=dt;if(r.ct<=0){clang(r.spot);r.ct=.8+S.rng()*.7}if(r.t<=0){r.state='peek';r.t=1.1+S.rng()*1.3}break;
+    case'peek':r.t-=dt;if(r.t<=0){
+        const u=S.rng(),s=SPOTS[r.spot];
+        if(u<.2&&s.k==='can'&&S.mode!=='title'){const c=S.pr.can[s.i];c.tip=3.2;c.wob=0;noiseWord(s.x,s.fy-8,'CRASH!');sfx('clang');for(let i=0;i<4;i++)litter(s.x,s.top+6,i%2?1:-1);
+          r.x=s.x;r.y=clamp(s.fy+5,GROUND+2,164);r.dir=s.x<W/2?1:-1;freeSpot(r);r.state='ride';r.t=1.9;r.ct=.5}
+        else if(!r.ducked&&u<(s.k==='can'?.2+CFG.hideAgain:CFG.hideAgain)){r.ducked=true;r.state='hide';r.t=.6+S.rng()*1;r.ct=.1} /* a can's first .2 is its tip-and-ride; it ducks back once a stay at most */
+        else{const s0=SPOTS[r.spot];r.x=s0.x;r.y=clamp(s0.fy+3,GROUND+2,164);pickGoal(r);r.state='dash'}}break;
+    case'rummage':r.t-=dt;r.ct-=dt;if(r.ct<=0){litter(r.x+r.dir*9,r.y-5,r.dir);if(S.rng()<.3)noiseWord(r.x,r.y-14,S.rng()<.5?'NOM NOM':'MUNCH');r.ct=.4}
+      if(r.t<=0){pickGoal(r);r.state='dash'}break;
+    case'bolt':{
+      if(r.forced>0)r.forced-=dt;
+      const dx=r.x-S.beam.x,dy=(r.y-7)-S.beam.y,v=sp*CFG.boltMul*(r.hat?.75:1);
+      if(r.forced>0){r.x+=r.dir*v*dt}
+      else{if(Math.abs(dx)>1)r.dir=dx>0?1:-1;r.x+=r.dir*v*dt;r.y+=(dy>=0?1:-1)*v*.35*dt}
+      r.walk+=v*dt;r.y=clamp(r.y,GROUND+2,164);
+      const wall=r.x<CFG.wallX?1:r.x>W-CFG.wallX?-1:0;
+      if(wall){r.x=wall>0?CFG.wallX:W-CFG.wallX;r.dir=wall;
+        if(!(r.forced>0)){r.state='corner';r.t=CFG.cornerTime;break}} /* nowhere left to run: it cowers, facing out */
+      if(!r.lit&&!(r.forced>0)){r.bt+=dt;if(r.bt>.5){pickGoal(r);r.state='dash'}}else r.bt=0}break;
+    case'corner':r.t-=dt;if(r.t<=0){r.state='bolt';r.bt=0;r.forced=CFG.dartTime;dust(r.x,r.y,3)}break; /* then it makes a run for it */
+    case'taunt':r.t-=dt;if(r.t<=0){pickGoal(r);r.state='dash'}break;
+    case'ride':r.x+=r.dir*sp*1.7*dt;r.walk+=sp*dt;r.t-=dt;r.ct-=dt;if(r.ct<=0){noiseWord(r.x,r.y-22,'WHEEE!');r.ct=9}
+      if(r.t<=0||r.x<16||r.x>W-16){dust(r.x,r.y,3);pickGoal(r);r.state='dash'}break;
+  }
+}
+function stepPom(dt){
+  const p=S.pom;if(!p)return;if(p.sq>0)p.sq-=dt;
+  if(p.state==='trot'){
+    /* once petted he runs off, so the next night gets its own visit */
+    const v=CFG.pomSpeed*(p.petted?CFG.pomLeave:1)*dt;p.x+=p.dir*v;p.walk+=v;
+    if(!p.sat&&S.mode!=='title'&&Math.abs(p.x-p.sitX)<=v){p.state='sit';p.t=CFG.pomSit;p.sat=true}
+    if(p.x<-60||p.x>W+60){S.pom=null;return}
+  }else{p.t-=dt;if(p.t<=0)p.state='trot'}
+  /* what gives him away in the dark: his sniffing, every pomSniff seconds, while he is on the board, not petted and not in the light */
+  if(S.mode==='play'&&!p.petted&&onBoard(p.x,p.y-9)){p.ct-=dt;if(p.ct<=0){p.ct=CFG.pomSniff;if(!p.lit)noiseWord(p.x,p.y-19,'SNIFF SNIFF')}}
+}
+function stepCat(dt){
+  const c=S.cat;if(!c)return;c.life-=dt;
+  if(c.state==='arch'){c.t-=dt;if(c.t<=0){c.state='flee';c.dir=1}return}
+  if(c.state==='flee'){c.x+=70*dt;c.walk+=70*dt;if(c.x>W+14){S.cat=null;S.catT=CFG.catAway}return}
+  if(c.state==='sit'){c.t-=dt;if(c.t<=0){if(c.life<=0){c.state='flee';c.dir=1;return}c.gx=220+S.rng()*92;c.dir=c.gx>c.x?1:-1;c.state='walk'}return}
+  const v=14*dt;c.walk+=v;if(Math.abs(c.gx-c.x)<=v){c.x=c.gx;c.state='sit';c.t=2+S.rng()*2.5}else c.x+=c.dir*v;
+}
+function fxStep(dt){
+  for(const w of S.words)w.t+=dt;S.words=S.words.filter(w=>w.t<w.life);
+  for(const p of S.pops)p.t+=dt;S.pops=S.pops.filter(p=>p.t<.8);
+  for(const p of S.parts){p.t+=dt;p.vy+=p.g*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.y>166&&p.g>0){p.y=166;p.vy*=-.35;p.vx*=.6}}
+  S.parts=S.parts.filter(p=>p.t<p.life);
+  const pr=S.pr;for(const c of pr.can){if(c.wob>0)c.wob-=dt;if(c.tip>0)c.tip-=dt}
+  for(const k of['box','dump','tv','fence'])if(pr[k].wob>0)pr[k].wob-=dt;
+  if(pr.cart.vx){pr.cart.x=clamp(pr.cart.x+pr.cart.vx*dt,20,W-20);pr.cart.vx*=Math.pow(.12,dt);if(Math.abs(pr.cart.vx)<3)pr.cart.vx=0}
+  for(const t of S.tabs){if(t.wob>0)t.wob-=dt;if(t.state==='fly'){t.ft+=dt/.55;if(t.ft>=1){t.state='here';t.wob=.2}}}
+  if(S.note&&(S.note.t-=dt)<=0)S.note=null;
+  if(S.shake>0)S.shake-=dt;if(S.gag>0)S.gag-=dt;if(S.alertT>0)S.alertT-=dt;if(S.nightT>0)S.nightT-=dt;if(S.flashT>0)S.flashT-=dt;
+}
+function schedule(dt){
+  if(S.manual)return;
+  const scamps=S.racs.filter(r=>isScamp(r)&&alive(r)).length;
+  if(S.spawnT>0)S.spawnT-=dt;
+  if(scamps<S.onMax&&S.spawnT<=0){
+    let r;
+    if(S.first){S.first=false;r=spawnScamp('scamp',-1);r.y=r.gy=132;pickGoal(r,0)}
+    else{const hat=S.night>=CFG.hatFrom&&S.rng()<CFG.hatChance&&!S.racs.some(q=>q.hat&&alive(q));
+      r=spawnScamp(hat?(S.rng()<.5&&!S.pr.cone.gone?'cone':S.pr.pizza.gone?'scamp':'box'):'scamp',0,true)}
+    S.spawnT=CFG.respawn;
+  }
+  const thieves=S.racs.filter(r=>r.kind==='thief'&&alive(r)).length;
+  if(S.night===1){if(!S.thiefDone&&S.nt>=CFG.thiefAt&&spawnThief(undefined,true))S.thiefDone=true} /* owed until a row is in sight */
+  else if(!S.clear){S.thiefT-=dt;if(S.thiefT<=0){if(thieves<thiefMax())spawnThief();S.thiefT=thiefGap()*(.75+S.rng()*.5)}} /* no new thief once the night's count is in */
+  if(S.night>=CFG.eventFrom&&!S.ev){S.evT-=dt;if(S.evT<=0){
+    const k=S.evNext;S.evNext=k==='cart'?'trench':'cart';if(k==='cart'&&!S.pr.cart.gone&&!S.pr.cart.vx)spawnCart();else spawnTrench();
+    S.evT=CFG.eventGap[0]+S.rng()*(CFG.eventGap[1]-CFG.eventGap[0])}}
+  if(S.night>=CFG.catFrom&&!S.cat){S.catT-=dt;if(S.catT<=0)spawnCat()}
+  if(!S.pomDone&&!S.pom&&(S.finds>=S.pomAt||S.nt>=CFG.pomFallback)){S.pomDone=true;spawnPom(0)}
+}
+function demo(dt){ /* the title's living alley: nothing scores */
+  if(S.racs.filter(alive).length<3&&(S.spawnT-=dt)<=0){spawnScamp('scamp',0,true);S.spawnT=1.2}
+}
+/* the title's own show, so its floor is not empty: one raccoon digs at a can (litter flies), one rides a lid past every
+   few seconds. They run off the clock and the look-only dice (vr), are in no list the sim reads, and are gone with the title */
+const TL={digX:209,digY:155,rideY:167,every:9.5,speed:62,off:5.67};
+const rideX=()=>W+24-((S.t+TL.off)%TL.every)*TL.speed;
+function titleLife(dt){
+  const a=S.tl,x=rideX();
+  if((a.dig-=dt)<=0){a.dig=.42;litter(TL.digX+13,TL.digY-9,vr()<.65?1:-1);S.pr.can[3].wob=.3}
+  if(x>W)a.said=false;
+  else if(x>-12){if((a.dust-=dt)<=0){a.dust=.15;dust(x+10,TL.rideY,1)}if(!a.said&&x<W-30){a.said=true;noiseWord(x-6,TL.rideY-22,'WHEEE!')}}
+}
+function gameOver(){
+  S.mode='over';S.overT=0;S.stat.nights=S.night-1;S.shake=0;sfx('over');
+  S.words=[];S.pops=[];S.parts=[]; /* a look only: no word, number or flying bit is left half under the panel */
+  say('The raccoons got all your tabs. Your real tabs are safe. Score '+S.score+'. Best '+best()+'. Click or press Space to play again.');
+}
+function endStep(){
+  if(S.mode!=='play')return;
+  if(tabsLeft()===0){gameOver();return}
+  /* a night does not end while a thief is after a tab, on its way to it too: the banner waits, so the last find can
+     neither hand a stolen tab back nor call a thief off (else a quick night could meet no thief at all). It
+     ends when each is found, has given up, or is away with its tab; none sets out once the count is in */
+  if(S.clear&&!after().length){
+    S.clear=false;addScore(CFG.ptsNight*S.night); /* scored, and a new best told, while the mode is still play */
+    S.mode='banner';S.bannerT=CFG.bannerTime;sfx('clear');
+    for(const r of S.racs)if(alive(r)){releaseTab(r,true);freeSpot(r);if(r.kind==='cart'){S.pr.cart.vx=r.dir*20;S.ev=0}if(r.kind==='trench'){r.dead=true;S.ev=0;continue}r.kind=r.kind==='cart'?'scamp':r.kind;r.frozen=false;r.state='leave';r.dir=r.x<W/2?-1:1;r.flag=false;r.hold=0}
+    for(const t of S.tabs)if(t.state!=='lost'&&t.state!=='fly'){t.by=0;if(t.state==='held')t.state='here'}
+    S.freezeT=0;S.ev=0;
+    say('Night '+S.night+' clear. '+JOKES[(S.night-1)%JOKES.length]);
+  }
+}
+function moveBeam(dt){
+  const k=keys;let dx=(k.right?1:0)-(k.left?1:0),dy=(k.down?1:0)-(k.up?1:0);
+  if(!dx&&!dy){S.kv=0;return}
+  S.kv=Math.min(CFG.keyMax,(S.kv||CFG.keySpeed)+CFG.keyAccel*dt);
+  const n=dx&&dy?.7071:1,b=S.beam;b.x=clamp(b.x+dx*S.kv*n*dt,0,W);b.y=clamp(b.y+dy*S.kv*n*dt,TOP,HUD);
+}
+/* Dew gave the tabs its own pages' names (`__dew.tabs`): it is told which of them a raccoon has, being carried or lost for
+   good, a bit a tab, whenever that changes, so its own rows for those pages can show it. With made-up names nothing is said */
+const REAL_TABS=TABS.some(t=>t[2]);
+let takenTold=0,raidTold=0;
+function tellTaken(){
+  if(!REAL_TABS)return;let m=0,q=0;
+  /* the tabs a raccoon is out at Dew's sidebar for right now (ROWS): Dew shows a raccoon at those rows. Told after
+     `taken`, so a raid that ends with the tab is never seen as one that ended without it */
+  if(ROWS&&S.mode!=='title'&&S.mode!=='over')for(const r of S.racs)if(r.kind==='thief'&&r.state==='raid'&&alive(r))q|=(1<<r.tab)|(r.top?1024<<r.tab:r.sneak?32<<r.tab:0); /* bits 5 to 9: it came from the window's far edge; 10 to 14: down from its top */
+  /* only tabs that carry one of Dew's names, and only in a game going on: on the title and after game over they are all back */
+  if(S.mode!=='title'&&S.mode!=='over')S.tabs.forEach((t,i)=>{if(TABS[i][2]&&(t.state==='held'||t.state==='lost'))m|=1<<i});
+  if(m!==takenTold){takenTold=m;post({taken:m})}
+  if(ROWS&&q!==raidTold){raidTold=q;post({raid:q})}
+}
+function step(){stepSim();tellTaken()}
+function stepSim(){
+  const dt=CFG.dt;if(S.mode==='paused')return;
+  S.t+=dt;
+  if(S.mode==='over'){S.overT+=dt;fxStep(dt);return}
+  if(S.mode==='title'){
+    if(!pointerSeen&&!RM){S.beam.x=160+Math.sin(S.t*.55)*96;S.beam.y=134+Math.sin(S.t*.83+1)*20}
+    lightPass(dt,false);for(const r of S.racs)stepRac(r,dt);S.racs=S.racs.filter(r=>!r.dead);stepPom(dt);demo(dt);titleLife(dt);fxStep(dt);return;
+  }
+  moveBeam(dt);
+  const play=S.mode==='play';
+  if(S.dim>0)S.dim-=dt;if(S.comboT>0)S.comboT-=dt;if(S.hintT>0)S.hintT-=dt;
+  if(S.freezeT>0){S.freezeT-=dt;if(S.freezeT<=0)for(const r of S.racs)r.frozen=false}
+  /* the raccoons' clock (S.tempo): who comes when, and every raccoon's own step, taken in steps of at most dt so a fast
+     night is the same game, sooner */
+  const k=S.tempo||1;
+  if(play){S.nt+=dt;schedule(dt*k)}
+  lightPass(dt,play);
+  for(let a=k;a>1e-9;a-=1){const h=Math.min(1,a)*dt;for(const r of S.racs)stepRac(r,h)}
+  S.racs=S.racs.filter(r=>!r.dead);
+  stepPom(dt);stepCat(dt);fxStep(dt);
+  if(play)endStep();
+  else if((S.bannerT-=dt)<=0){S.mode='play';setNight(S.night+1);say('Night '+S.night+'. Find '+S.need+' raccoons.')}
+}
+
+/* ---------- drawing ---------- */
+const cL=mk(W,H),gL=cL.getContext('2d'),cN=mk(W,H),gN=cN.getContext('2d'),cO=mk(W,H),gO=cO.getContext('2d'),cT=mk(144,144),gT=cT.getContext('2d'),cP=mk(W,H),gP=cP.getContext('2d');
+for(const g of[gL,gN,gO,gT,gP])g.imageSmoothingEnabled=false;
+const RUN=['rac_run0','rac_run1','rac_run2','rac_run1'];
+function wobX(p){return p.wob>0&&!RM?Math.round(Math.sin(p.wob*46)*1.6):0}
+/* found by the dog: a yellow rim */
+function outline(g,name,cx,fy,flip,swap){const c=spr(name,PAL.y,flip,swap),x=Math.round(cx-c.width/2),y=Math.round(fy-c.height);g.drawImage(c,x-1,y);g.drawImage(c,x+1,y);g.drawImage(c,x,y-1);g.drawImage(c,x,y+1)}
+/* a sprite standing on fy, squashed on landing */
+function stand(g,name,cx,fy,v,flip,sq,swap){
+  const c=spr(name,v,flip,swap);
+  if(sq>0&&!RM){const k=Math.min(1,sq/.14)*.28,w=Math.round(c.width*(1+k)),h=Math.round(c.height*(1-k));g.drawImage(c,Math.round(cx-w/2),Math.round(fy-h),w,h)}
+  else g.drawImage(c,Math.round(cx-c.width/2),Math.round(fy-c.height));
+}
+function racLook(r){
+  const t=S.t;let n=RUN[Math.floor(r.walk/5)%4],x=r.x,fy=r.y,sy=r.y,flip=r.dir<0;
+  switch(r.state){
+    case'hide':if(!r.frozen)return null; /* falls through: frozen in hiding shows as a peek */
+    case'peek':{const s=SPOTS[r.spot];n=r.state==='peek'&&r.t<.2&&!r.lit&&!r.frozen?'rac_peek1':'rac_peek0';x=s.x;fy=s.top+4;sy=s.fy+.5;flip=false}break;
+    case'found':n=Math.floor(t*9)%2?'rac_up0':'rac_up1';flip=false;break;
+    case'climb':case'shimmy':case'back':case'slide':n=Math.floor(r.walk/6)%2?'rac_cl0':'rac_cl1';flip=false;sy=GROUND-1;break;
+    case'drop':n=Math.floor(r.walk/14)%2?'rac_cl0':'rac_cl1';flip=false;sy=GROUND-1;break;
+    case'tug':n=Math.floor(r.walk/7)%2?'rac_cl0':'rac_cl1';flip=false;sy=GROUND-1;fy=r.y-(Math.floor(r.walk/7)%2);break;
+    case'carry':n=Math.floor(r.walk/6)%2?'rac_up0':'rac_up1';flip=false;break;
+    case'rummage':n=Math.floor(t*6+r.ph)%2?'rac_dig0':'rac_dig1';break;
+    case'ride':fy=r.y-7;break;
+    case'corner':n='rac_dig0';x=r.x+(RM?0:Math.floor(t*16)%2);break; /* head down, eyes shut, shaking */
+    case'leave':if(r.y<GROUND+2){n=Math.floor(r.walk/6)%2?'rac_cl0':'rac_cl1';flip=false;sy=GROUND-1}break;
+    case'taunt':n='rac_moon';fy=r.y-(RM?0:Math.floor(t*10)%2);break;
+  }
+  if(r.fz>0&&r.state!=='peek'&&r.kind!=='thief')n='rac_up0',flip=false;
+  return{n,x,fy,sy,flip};
+}
+/* eyes in the dark come and go; a thief stares at its tab */
+const eyesOpen=r=>RM||r.kind==='thief'||r.kind==='cart'||((S.t+r.ph)%(2.4+(r.id%3)*.5))>CFG.eyesShut;
+function drawRac(g,v,r,L){
+  const night=v==='night'&&!r.frozen;
+  if(r.kind==='trench'){
+    const n=Math.floor(r.walk/7)%2?'coat0':'coat1',wob=RM?0:Math.round(Math.sin(r.walk/5)*1);
+    if(r.frozen)outline(g,n,r.x+wob,r.y,r.dir<0);
+    stand(g,n,r.x+wob,r.y,r.frozen?'lit':v,r.dir<0,0);if(night)stand(g,n,r.x+wob,r.y,'glow',r.dir<0,0);return}
+  if(r.kind==='cart'){
+    const cx=r.x,f=r.dir<0,bob=Math.floor(r.walk/6)%2;
+    if(r.frozen){outline(g,RUN[Math.floor(r.walk/5)%4],cx-r.dir*17,r.y,f)}
+    stand(g,RUN[Math.floor(r.walk/5)%4],cx-r.dir*17,r.y,night?'glow':'lit',f,0);
+    stand(g,'rac_peek0',cx+r.dir*1,r.y-9-bob,night?'glow':'lit',false,0);
+    stand(g,'cart',cx,r.y,r.frozen?'lit':v,f,0);return}
+  if(!L)return;
+  const vv=night?(r.carry?'pale':'glow'):'lit';
+  if(r.state==='ride')stand(g,'lid_roll',r.x,r.y,v,Math.floor(r.walk/4)%2===1,0);
+  if(r.frozen)outline(g,L.n,L.x,L.fy,L.flip);
+  if(!(night&&(r.hat==='box'||!eyesOpen(r))))stand(g,L.n,L.x,L.fy,vv,L.flip,r.sq);
+  if(r.hat){const c=spr(L.n,'lit'),hx=L.x+(L.flip?-1:1)*(L.n.indexOf('run')>0||L.n.indexOf('dig')>0?6:0),top=L.fy-c.height;
+    stand(g,r.hat==='cone'?'hat_cone':'hat_box',hx,top+(r.hat==='cone'?4:9)+(L.n==='rac_dig0'?4:0),r.frozen?'lit':v,false,0)}
+  if(r.state==='leave'&&r.flag)put(g,Math.floor(r.walk/8)%2?'flag0':'flag1',L.x-(L.flip?-1:1)*10-3,L.fy-21,v==='night'?'pale':'lit',L.flip);
+  if(r.carry){const bob=Math.floor(r.walk/6)%2;g.drawImage(tabC(r.tab,'on'),Math.round(L.x-TABW/2),Math.round(L.fy-(r.state==='carry'?33:36)-bob))}
+}
+function drawPom(g,v,p){
+  /* as in the take he comes from: two steps with a 1 px bob, and a bark that hops */
+  let n=Math.floor(p.walk/5)%2?'pom_b':'pom_a',fy=p.y,flip=p.dir<0;
+  if(n==='pom_b'&&!RM)fy-=1;
+  if(p.state==='sit'){n='pom_a';fy=p.y-(!RM&&Math.floor(S.t*3)%2?1:0)}
+  if(p.state==='bark'||(p.petted&&p.state==='sit')){n='pom_k';fy=p.y-(RM?0:Math.floor(S.t*10)%2?2:1)}
+  /* the dark picture has no dog in it until he is petted; the light's own picture always has him */
+  if(v==='night'&&!p.petted)return;
+  stand(g,n,p.x,fy,v==='night'?'soft':'lit',flip,p.sq);
+}
+function drawDump(g,v){
+  const d=S.pr.dump,x=240+wobX(d),y=100,open=S.occ[6]&&S.racs.some(r=>r.id===S.occ[6]&&(r.state==='peek'||(r.state==='hide'&&r.frozen)));
+  const R=(ch,a,b,w,h)=>rect(g,v,ch,a,b,w,h);
+  R('k',x-1,y-1,58,24);R('T',x,y,56,22);R('t',x+1,y+1,54,3);R('t',x+1,y+5,54,16);
+  for(let i=0;i<4;i++){R('T',x+6+i*14,y+5,2,16)}
+  R('k',x+4,y+23,6,3);R('k',x+46,y+23,6,3);R('l',x+6,y+24,2,1);R('l',x+48,y+24,2,1);
+  if(S.mode!=='title'){text(g,'BUFFET',x+28,y+10,colOf('w',v),1,null,.5);R('w',x+15,y+17,26,1);R('w',x+39,y+16,1,3)}
+  if(open){R('k',x-2,y-12,31,5);R('T',x-1,y-11,29,3);R('t',x-1,y-11,29,1);R('k',x+28,y-5,29,5);R('T',x+29,y-4,27,3);R('t',x+29,y-4,27,1)}
+  else{R('k',x-2,y-5,60,5);R('T',x-1,y-4,58,3);R('t',x-1,y-4,58,1);R('k',x+28,y-4,1,3)}
+}
+function drawBoxes(g,v){
+  const w=wobX(S.pr.box),R=(ch,a,b,c,d)=>rect(g,v,ch,a,b,c,d);
+  R('k',1,119,28,16);R('n',2,120,26,14);R('h',2,120,24,12);R('H',12,120,4,12);R('N',4,128,6,1);R('N',19,124,5,1);R('N',19,126,5,1);
+  R('k',5+w,109,20,11);R('n',6+w,110,18,9);R('h',6+w,110,16,8);R('H',13+w,110,3,8);R('r',8+w,113,3,3);R('N',19+w,114,3,1);
+}
+/* the line under the tab strip: which tab is being stolen, or how it ended. It is drawn with the wall, so a thief hanging
+   there (its eyes in the dark) shows over it */
+function drawAlert(g){
+  const al=alertLine();if(!al)return;
+  const w=textW(al.s)+(al.kind==='steal'?26:12),x=Math.round(W/2-w/2);
+  g.fillStyle=PAL.k;g.fillRect(x,TOP,w,9);g.fillRect(x+1,TOP+9,w-2,1);
+  text(g,al.s,W/2,TOP+2,al.col,1,null,.5);
+  if(al.kind==='steal'&&(RM||Math.floor(S.t*5)%2)){put(g,'bang',x+3,TOP+1,'lit');put(g,'bang',x+w-7,TOP+1,'lit')}
+}
+/* v: lit | night | lamp. In the lamp picture only scenery is lighter: animals, what they carry, push or wear, and flying
+   bits are drawn as in the night picture (av), so the lamp never shows more of them than the dark does */
+function drawWorld(g,v){
+  const t=S.t,R=(ch,x,y,w,h)=>rect(g,v,ch,x,y,w,h),pr=S.pr,night=v!=='lit',av=night?'night':'lit';
+  const title=S.mode==='title'; /* the title's words stand in front: the scene's own words are not drawn behind them */
+  g.drawImage(bgOf(v),0,0);
+  /* things that glow or move in the back */
+  if(!RM){for(let i=0;i<6;i++){const k=Math.floor(t*1.5+i*1.7);if((k+i)%3===0)R('z',212+Math.floor(hsh(k*13+i)*108),16+Math.floor(hsh(k*7+i)*40),1,1)}}
+  const cyc=t%7,wOff=!RM&&((cyc>5&&cyc<6.2)||(cyc>4.7&&cyc<4.78)||(cyc>4.86&&cyc<4.92)),allOff=S.mode==='title'||(!RM&&(t%11>10.86)); /* off behind the title's logo */
+  if(!allOff){text(g,'FREE',74,NEON+4,PAL.p,1);if(!wOff)text(g,'W',92,NEON+4,PAL.q,1);text(g,'IFI',98,NEON+4,PAL.q,1);
+    g.fillStyle=PAL.p;g.fillRect(72,NEON,48,1);g.fillRect(72,NEON+12,48,1);g.fillRect(72,NEON,1,13);g.fillRect(119,NEON,1,13);
+    text(g,'*',111,NEON+4,PAL.y,1)}
+  else if(!title){text(g,'FREE',74,NEON+4,colOf('V',v),1);text(g,'WIFI',92,NEON+4,colOf('U',v),1)}
+  if(!title){if(RM||Math.floor(t*2)%2===0){R('x',150,60,1,1);text(g,'NO SIGNAL',160,68,PAL.x,1,null,.5)}else text(g,'NO SIGNAL',160,68,colOf('R',v),1,null,.5)}
+  if(RM||(t%5.3)>.12){R('y',270,21,8,2);R('4',272,21,4,1);if(night){for(let i=0;i<5;i++)R('E',268+i*3-(i>2?1:0),24+((i*7)%3),1,1)}}
+  for(let i=0;i<3;i++){const a=RM?i*2:t*(2.1+i*.7)+i*2;R('c',Math.round(274+Math.cos(a)*(6+i)),Math.round(26+Math.sin(a*1.3)*3),1,1)}
+  /* who is at the lit window */
+  if(S.gag>0){const up=Math.floor(t*6)%2;R('k',47,46,9,8);R('k',46,43,3,4);R('k',54,43,3,4);R('k',57,44-up*3,2,5+up*3);R('y',49,48,1,1);R('y',53,48,1,1)}
+  else put(g,'catwin',53,47,'lit',false),R('y',55,49,1,1);
+  /* washing line */
+  for(let x=212;x<=303;x++){const u=(x-212)/91;R('G',x,Math.round(44+u*5+Math.sin(u*3.1416)*5),1,1)}
+  [['sock',222],['tee',236],['undies',254],['sock2',270],['sock',284]].forEach((q,i)=>{const u=(q[1]-212)/91,sw=RM?0:Math.round(Math.sin(t*1.3+i)*.8);
+    put(g,q[0],q[1]+sw,Math.round(44+u*5+Math.sin(u*3.1416)*5)+1,night?'pale':'lit',i===4)});
+  /* everything standing on the ground, back to front */
+  const D=[];
+  SPOTS.forEach((s,i)=>{if(s.k==='can'){const c=pr.can[s.i];D.push({y:s.fy,f:()=>{
+    if(c.tip>0){stand(g,'can_tip',s.x+3,s.fy,v,s.x>W/2,0)}else stand(g,'can',s.x+wobX(c),s.fy-(c.wob>.28&&!RM?1:0),v,false,0)}})}});
+  D.push({y:134,f:()=>drawBoxes(g,v)});
+  D.push({y:124,f:()=>drawDump(g,v)});
+  D.push({y:147,f:()=>{const w=wobX(pr.tv);stand(g,'tv',150+w,147,v,false,0);
+    for(let y=0;y<8;y++)for(let x=0;x<12;x++){const h=hsh(x*7+y*13+(RM?0:Math.floor(t*12)*31));g.fillStyle=h<.3?PAL['9']:h<.55?PAL.z:h<.8?colOf('d',v):colOf('k',v);g.fillRect(143+w+x,135+y,1,1)}}});
+  if(!S.racs.some(r=>r.kind==='cart'&&!r.dead)&&!pr.cart.gone)D.push({y:pr.cart.fy,f:()=>stand(g,'cart',pr.cart.x,pr.cart.fy,v,false,0)});
+  if(!pr.cone.gone)D.push({y:150,f:()=>stand(g,'cone',128,150,v,false,0)});
+  if(!pr.pizza.gone)D.push({y:141,f:()=>{stand(g,'pizza',286,141,v,false,0);stand(g,'pizza',287,137,v,false,0)}});
+  D.push({y:161,f:()=>stand(g,'tyre',300,161,v,false,0)});
+  D.push({y:127,f:()=>stand(g,'hydrant',199,127,v,false,0)});
+  for(const p of pr.piles)D.push({y:p.y,f:()=>stand(g,'coat_pile',p.x,p.y,v,false,0)});
+  for(const r of S.racs){const L=(r.kind==='trench'||r.kind==='cart')?null:racLook(r);if(L||r.kind==='trench'||r.kind==='cart')D.push({y:L?(r.x<30&&r.state!=='hide'&&r.state!=='peek'?Math.max(L.sy,135):L.sy):r.y,f:()=>drawRac(g,av,r,L)})}
+  const p=S.pom;if(p)D.push({y:p.y,f:()=>drawPom(g,av,p)});
+  const c=S.cat;if(c)D.push({y:86,f:()=>{const n=c.state==='arch'?'cat_arch':c.state==='sit'?(Math.floor(t*1.5)%2?'cat_sit0':'cat_sit1'):(Math.floor(c.walk/4)%2?'cat_walk0':'cat_walk1');
+    stand(g,n,c.x,c.y,av,c.dir<0,0);if(night)stand(g,n,c.x,c.y,'glow',c.dir<0,0)}});
+  if(title){ /* the title's own show (see titleLife): seen in the dark too, a little pale */
+    const tv=night?'pale':'lit',rx=Math.round(rideX());
+    D.push({y:TL.digY,f:()=>stand(g,Math.floor(t*6)%2?'rac_dig0':'rac_dig1',TL.digX,TL.digY,tv,false,0)});
+    if(rx>-24&&rx<W+24)D.push({y:TL.rideY,f:()=>{stand(g,'lid_roll',rx,TL.rideY,tv,(rx>>2&1)===1,0);stand(g,RUN[(W+24-rx)/5&3],rx,TL.rideY-7,tv,true,0)}});
+  }
+  drawAlert(g);
+  D.sort((a,b)=>a.y-b.y);for(const d of D)d.f();
+  /* flying bits */
+  for(const q of S.parts){
+    if(q.what.length===1){rect(g,av,q.what,Math.round(q.x),Math.round(q.y),2,2);continue}
+    const glow=q.what==='star'||q.what==='spark'||q.what==='heart';
+    put(g,q.what,q.x-2,q.y-2,glow?'lit':night?'pale':'lit');
+  }
+}
+/* the light: the full-color picture, warmed a little, shows inside a round edge with 2 px of dither */
+const masks=new Map();
+function mask(R,px,py,dim){
+  const key=R+'|'+px+'|'+py+'|'+(dim?1:0);let c=masks.get(key);if(c)return c;
+  const n=R*2+7,o=R+3;c=mk(n,n);const g=c.getContext('2d'),im=g.createImageData(n,n);
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const d=Math.hypot(x-o,y-o),ax=(x+px)&1,ay=(y+py)&1;let on;
+    if(dim)on=d<=R*.72&&((ax^ay)===0)&&(d<=R*.5||ax===0);
+    else on=d<=R-CFG.lightEdge?true:d<=R-CFG.lightEdge/2?!(ax===0&&ay===0):d<=R?(ax^ay)===0:false;
+    if(on)im.data[(y*n+x)*4+3]=255}
+  g.putImageData(im,0,0);masks.set(key,c);return c;
+}
+/* show the full-color picture inside a round light at x,y */
+function lightAt(g,x,y,R,dim){
+  const m=mask(R,x&1,y&1,dim),n=m.width,x0=x-R-3,y0=y-R-3;
+  gT.globalCompositeOperation='copy';gT.drawImage(cL,x0,y0,n,n,0,0,n,n);gT.globalCompositeOperation='destination-in';gT.drawImage(m,0,0);
+  gT.globalCompositeOperation='source-atop';gT.fillStyle=CFG.warm;gT.fillRect(0,0,n,n);gT.globalCompositeOperation='source-over';
+  g.drawImage(cT,0,0,n,n,x0,y0,n,n);
+}
+/* the street lamp: the lamp picture through one mask. Its pool on the ground is an oval in one even dither; over it a cone from the lamp's head, as a few
+   single motes (lampMote). Static, and a look only */
+/* a mote of the cone: single pixels, never two side by side, fewer lower down and toward the cone's sides, and none from the
+   dumpster's lid down (there they piled up as brown specks). They are painted into the lamp picture's background in one warm
+   tint (lampMotes), so an animal in the cone still covers them as it does in the dark */
+function lampMote(sx,sy){
+  const p=CFG.lamp,u=(sy-p.hy)/(p.y-p.hy);if(u<0||sy>=p.moteEnd)return false;
+  const e=Math.abs(sx-(p.hx+(p.x-p.hx)*u))/(p.hw+(p.cw-p.hw)*u);if(e>1)return false;
+  const h=(a,b)=>hsh(a*13+b*57)<(.05-.025*u)*(1-.75*e*e);
+  return h(sx,sy)&&!h(sx-1,sy)&&!h(sx,sy-1)&&!h(sx-1,sy-1)&&!h(sx+1,sy-1);
+}
+function lampMotes(c){const g=c.getContext('2d'),p=CFG.lamp;g.fillStyle=p.mote;for(let y=p.hy;y<p.moteEnd;y++)for(let x=p.hx-p.cw;x<=p.hx+p.cw;x++)if(lampMote(x,y))g.fillRect(x,y,1,1);return c}
+let poolM=null;
+function poolMask(){
+  if(poolM)return poolM;
+  const p=CFG.lamp,x0=p.x-p.rx-4,y0=p.hy,w=p.rx*2+9,h=p.y+p.ry+5-y0;poolM=mk(w,h);const g=poolM.getContext('2d'),im=g.createImageData(w,h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const sx=x+x0,sy=y+y0,d=Math.hypot((sx-p.x)/p.rx,(sy-p.y)/p.ry),ax=sx&1,ay=sy&1,u=(sy-p.hy)/(p.y-p.hy);
+    let on=d<=1&&(ax^ay)===0; /* the pool: one even 2x2 dither with a clean edge, plainly not the flashlight's solid disc */
+    const sh=p.shade,face=sx>=sh[0]&&sx<sh[0]+sh[2]&&sy>=sh[1]&&sy<sh[1]+sh[3]; /* the dumpster's front: light from above falls on its lid, and BUFFET stays whole */
+    if(!on&&!face&&lampMote(sx,sy))on=true;
+    if(on)im.data[(y*w+x)*4+3]=255}
+  g.putImageData(im,0,0);poolM.x0=x0;poolM.y0=y0;return poolM;
+}
+function lampPool(g){
+  const m=poolMask(),w=m.width,h=m.height,x0=m.x0,y0=m.y0;
+  gP.save();gP.beginPath();gP.rect(x0,y0,w,h);gP.clip();drawWorld(gP,'lamp');gP.globalCompositeOperation='destination-in';gP.drawImage(m,x0,y0);gP.restore();
+  g.drawImage(cP,x0,y0,w,h,x0,y0,w,h);
+}
+function ring(g,cx,cy,r,frac,col){
+  const n=Math.max(1,Math.round(frac*40));g.fillStyle=col;
+  for(let i=0;i<n;i++){const a=-1.5708+i/40*6.2832;g.fillRect(Math.round(cx+Math.cos(a)*r),Math.round(cy+Math.sin(a)*r),1,1)}
+}
+function veil(g,y0,y1,a){g.fillStyle='#0b0e22';g.globalAlpha=a;g.fillRect(0,y0,W,y1-y0);g.globalAlpha=1}
+/* a framed dark panel for text, centered on the board */
+function panel(g,w,y0,y1){
+  const x=Math.round(W/2-w/2);g.fillStyle=PAL.k;g.fillRect(x-2,y0-2,w+4,y1-y0+4);g.fillStyle=PAL.i;g.fillRect(x-1,y0-1,w+2,y1-y0+2);
+  g.fillStyle='#0b0e22';g.fillRect(x,y0,w,y1-y0);g.fillStyle=PAL['6'];g.fillRect(x+1,y0+1,w-2,y1-y0-2);
+}
+function drawStrip(g){
+  g.fillStyle=PAL['6'];g.fillRect(0,0,W,TOP);g.fillStyle=PAL.k;g.fillRect(0,0,W,1);g.fillStyle=PAL.d;g.fillRect(0,TOP-1,W,1);
+  if(ROWS){ /* the tabs are Dew's own rows, to the left of the game: the bar says so, and a tab won back flies off that way */
+    text(g,RM?'< YOUR TABS ARE IN THE SIDEBAR':'< YOUR TABS ARE IN THE SIDEBAR. LIGHT WORKS THERE!',4,4,'#8f8cb6'); /* with Reduce Motion Dew runs no raccoon out there to light */
+    for(const t of S.tabs)if(t.state==='fly'&&t.ft<1){const u=t.ft,i=S.tabs.indexOf(t),x=t.fx+(-TABW-t.fx)*u,y=t.fy-Math.sin(u*3.1416)*18;
+      g.drawImage(tabC(i,'on'),Math.round(x),Math.round(y));g.drawImage(spr('spark','lit'),Math.round(x+TABW/2-2-(u*20)%9),Math.round(y+12))}
+    return}
+  let first=true;const blink=Math.floor(S.t*8)%2===0;
+  S.tabs.forEach((t,i)=>{
+    const x=TABX(i);
+    if(t.state==='here'||(t.state==='fly'&&t.ft>=1)){
+      const w=t.wob>0&&!RM?Math.round(Math.sin(t.wob*60)*1.5):0;g.drawImage(tabC(i,first?'on':'off'),x+w,2-(t.wob>0&&!RM?1:0));first=false;
+      if(t.by&&S.racs.some(r=>r.id===t.by&&(r.state==='tug'||r.state==='shimmy'||r.state==='climb'))&&(blink||RM)){
+        g.fillStyle=PAL.x;g.fillRect(x,1,TABW,1);g.fillRect(x,TOP-1,TABW,1);g.fillRect(x-1,1,1,TOP-1);g.fillRect(x+TABW,1,1,TOP-1);put(g,'bang',x+TABW-7,3,'lit')}
+    }else{
+      const lost=t.state==='lost',ph=RM?1:(Math.sin(S.t*10)+1)/2;
+      if(!lost){g.fillStyle=PAL.x;g.globalAlpha=.1+.34*ph;g.fillRect(x+1,2,TABW-2,TOP-3);g.globalAlpha=1}
+      g.fillStyle=lost?PAL.d:(ph>.5?PAL.x:PAL.R);
+      for(let k=0;k<TABW;k+=4){g.fillRect(x+k,2,2,1);g.fillRect(x+k,TOP-2,2,1)}
+      for(let k=2;k<12;k+=4){g.fillRect(x,k,1,2);g.fillRect(x+TABW-1,k,1,2)}
+      if(lost)g.drawImage(tabC(i,'lost'),x,2);else if(ph>.35){g.drawImage(spr('paw',PAL.k),x+28,5);g.drawImage(spr('paw',PAL.y),x+27,4)}
+    }
+  });
+  g.fillStyle=PAL.g;g.fillRect(310,6,5,1);g.fillRect(312,4,1,5);
+  for(const t of S.tabs)if(t.state==='fly'&&t.ft<1){const u=t.ft,i=S.tabs.indexOf(t),x=t.fx+(TABX(i)-t.fx)*u,y=t.fy+(2-t.fy)*u-Math.sin(u*3.1416)*26;
+    g.drawImage(tabC(i,'on'),Math.round(x),Math.round(y));g.drawImage(spr('spark','lit'),Math.round(x+TABW/2-2-(u*20)%9),Math.round(y+12))}
+}
+function drawHUD(g){
+  g.fillStyle=PAL.k;g.fillRect(0,HUD,W,10);g.fillStyle=PAL.S;g.fillRect(0,HUD,W,1);
+  const y=HUD+3;let x=4,rx=W-4;
+  const lab=(s,col)=>{text(g,s,x,y,col);x+=textW(s)+3},rlab=(s,col)=>{text(g,s,rx,y,col,1,null,1);rx-=textW(s)+3};
+  /* right: the sound switch (only where there is sound), the pause key, the best */
+  if(AUDIO){rx-=5;put(g,'spk',rx,HUD+2,'lit');if(sound){g.fillStyle=PAL.e;g.fillRect(rx+5,HUD+3,1,4)}else{g.fillStyle=PAL.x;g.fillRect(rx+5,HUD+3,1,1);g.fillRect(rx+5,HUD+6,1,1)}
+    rx-=3;rlab('SOUND',PAL.l);rlab('M',PAL.G);rx-=5}
+  /* values: yellow for the two scores, the plain light color for the rest, the tabs by how many are left */
+  if(S.mode==='title'){if(best()>0){lab('BEST',PAL.m);lab(String(best()),PAL.y)}return}
+  if(S.mode==='over')return; /* the panel has the score, the best and the nights; P does nothing there */
+  rlab('PAUSE',PAL.l);rlab('P',PAL.G);rx-=5;
+  rlab(String(best()),PAL.y);rlab('BEST',PAL.m);
+  /* left: score, night, tabs left, raccoons found, the combo while there is one */
+  const tl=tabsLeft();
+  lab('SCORE',PAL.m);lab(String(S.score),PAL.y);x+=4;
+  lab('NIGHT',PAL.m);lab(String(S.night),PAL.w);x+=4;
+  lab('TABS',PAL.m);lab(String(tl),tl>2?PAL.e:tl===2?PAL['8']:PAL.x);x+=4; /* green, amber at 2, red at 1 and 0 */
+  lab('FOUND',PAL.m);lab(foundShown()+'/'+S.need,PAL.w);x+=4;
+  const cb=comboNow();
+  if(cb>1&&x+18<rx){put(g,'flame',x,HUD+2,'lit');x+=7;const x0=x-7;lab('X'+cb,PAL.y);g.fillStyle=PAL.o;g.fillRect(x0,HUD+9,Math.round((x-3-x0)*S.comboT/CFG.comboWindow),1)}
+}
+/* a dim band behind the title's words: #0e0d1a at 60%, its top and bottom three rows thinning out (3, 2, 1 pixels in 4) */
+let bandC=null;
+function band(g,y0,y1){
+  if(!bandC||bandC.height!==y1-y0){
+    bandC=mk(W,y1-y0);const b=bandC.getContext('2d'),im=b.createImageData(W,y1-y0),h=y1-y0;
+    for(let y=0;y<h;y++){const e=Math.min(y,h-1-y);for(let x=0;x<W;x++){const ax=x&1,ay=y&1;
+      if(e>2||(e===2?!(ax===0&&ay===0):e===1?(ax^ay)===0:ax===0&&((x>>1)&1)===0)){const i=(y*W+x)*4;im.data[i]=14;im.data[i+1]=13;im.data[i+2]=26;im.data[i+3]=153}}}
+    b.putImageData(im,0,0)}
+  g.drawImage(bandC,0,y0);
+}
+function centered(g,s,y,col,sc,rim){text(g,s,W/2,y,col,sc||1,rim===undefined?PAL.k:rim,.5)}
+function drawLogo(g){
+  const t=S.t,bob=RM?0:Math.round(Math.sin(t*2)*1);
+  centered(g,'CATCH THE',21,PAL.w,2,PAL.k);
+  const lw=textW('RACCOON',5),lx=Math.round(W/2-lw/2),ly=36;
+  g.drawImage(textC('RACCOON',PAL.k,5),lx+2,ly+3);
+  for(const d of[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,1],[1,-1],[-1,1]])g.drawImage(textC('RACCOON',PAL.k,5),lx+d[0],ly+d[1]);
+  g.drawImage(textC('RACCOON',PAL.o,5),lx,ly);
+  g.save();g.beginPath();g.rect(lx,ly,lw,12);g.clip();g.drawImage(textC('RACCOON',PAL.y,5),lx,ly);g.restore();
+  g.save();g.beginPath();g.rect(lx,ly,lw,3);g.clip();g.drawImage(textC('RACCOON',PAL['4'],5),lx,ly);g.restore();
+  /* the two O's are eyes */
+  const blink=!RM&&(t%4.2)>4.05;
+  for(const ox of[lx+80,lx+100]){g.fillStyle=PAL.k;g.fillRect(ox+5,ly+5,5,15);if(!blink){g.fillStyle=PAL.e;g.fillRect(ox+5,ly+9,5,7);g.fillStyle=PAL.k;g.fillRect(ox+6+(Math.sin(t*.7)>0?1:0),ly+11,3,4)}}
+  const big=(n,x,y,flip)=>{const c=spr(n,'lit',flip);g.drawImage(spr(n,PAL.k,flip),x+2,y+2,c.width*2,c.height*2);g.drawImage(c,x,y,c.width*2,c.height*2)};
+  big('pom_a',lx-60,ly-8+bob,false);
+  big(Math.floor(t*2.5)%2?'rac_up0':'rac_up1',lx+lw+12,ly-13-bob,false);
+}
+function drawOverlay(g){
+  const t=S.t,m=S.mode;
+  if(m==='title'){
+    veil(g,TOP,118,.42);band(g,63,113);drawLogo(g);
+    centered(g,'NO INTERNET? THE RACCOONS ARE OUT.',70,PAL.s);
+    if(RM||Math.floor(t*2.2)%3)centered(g,'CLICK OR PRESS SPACE',83,PAL.y,2);
+    centered(g,'HOLD THE LIGHT ON A RACCOON, OR CLICK TO FLASH.',103,PAL.w);
+    return;
+  }
+  if(m==='play'||m==='banner'||m==='paused'){
+    if(S.alertT>0&&!stealing().length&&(RM||Math.floor(t*7)%2||S.alertT<1)){centered(g,'HEY! YOUR TAB!',28,PAL.x,2)} /* until the yellow line names the theft: never both */
+    if(S.nightT>0&&m==='play'&&S.alertT<=0){centered(g,'NIGHT '+S.night,28,PAL.w,2);centered(g,'FIND '+S.need+' RACCOONS',42,PAL.s)}
+    if(m==='play'&&games<=1&&S.night===1){
+      if(S.caught===0&&S.nt>3.5&&S.alertT<=0)centered(g,'HOLD THE LIGHT ON THE GREEN EYES',160,PAL.w); /* for someone stuck: after the night's title */
+      else if(S.hintT>0)centered(g,S.hint,160,PAL.P);
+    }
+  }
+  if(m==='banner'){
+    const joke=JOKES[(S.night-1)%JOKES.length];
+    panel(g,Math.max(textW(joke),textW('NIGHT '+S.night+' CLEAR',2))+20,58,100);
+    centered(g,'NIGHT '+S.night+' CLEAR',63,PAL.y,2,null);centered(g,'+'+CFG.ptsNight*S.night,78,PAL.e,1,null);centered(g,joke,89,PAL.w,1,null);
+  }
+  if(m==='paused'){
+    veil(g,TOP,HUD,.5);panel(g,206,58,104);
+    centered(g,'PAUSED',64,PAL.w,2,null);centered(g,focused?'CLICK OR SPACE TO RESUME':'CLICK TO RESUME',80,PAL.y,1,null);
+    centered(g,'ARROWS OR MOUSE: AIM   CLICK OR SPACE: FLASH',92,PAL.G,1,null);
+  }
+  if(m==='over'){
+    veil(g,TOP,HUD,.5);party(g);panel(g,236,20,104);
+    centered(g,'THE RACCOONS GOT',25,PAL.x,2,null);centered(g,'ALL YOUR TABS',38,PAL.x,2,null);
+    centered(g,'(YOUR REAL TABS ARE SAFE)',53,PAL.G,1,null);
+    const nb=S.score>S.best0;
+    centered(g,'SCORE '+S.score,63,PAL.y,2,null);
+    centered(g,(nb?'NEW BEST!   ':'BEST '+best()+'   ')+'NIGHTS '+S.stat.nights+'   FOUND '+S.found,79,nb?PAL.e:PAL.s,1,null);
+    if(S.overT>=CFG.overGuard&&(RM||Math.floor(t*2.2)%3))centered(g,'CLICK OR SPACE TO PLAY AGAIN',92,PAL.w,1,null);
+  }
+}
+/* game over: the party on the tab pile, under a light of its own (the panel is drawn over the light's top). The five
+   stolen tabs lie two, two and one, each row PILE.step higher (the top one 12, so it also hides the TV's screen behind
+   it): a tab covers at most the two blank top rows of the one under it and every name is whole. The raccoons stand on top
+   edges, beside the tabs and never on a name. at: [x from the middle, row]; racs: [x, row, hop phase] */
+const PILE={x:160,fy:169,step:10,R:64,cy:152,at:[[-61,0],[1,0],[-59,1],[3,1],[-30,2.2]],racs:[[-9,2.2,0],[-49,1,2],[51,1,4]]};
+function party(g){
+  const t=S.t,P=PILE,top=k=>P.fy-12-k*P.step;
+  lightAt(g,P.x,P.cy,P.R,false);
+  P.at.forEach((q,i)=>g.drawImage(tabC(i,(i+q[1])%2?'off':'on'),P.x+q[0],top(q[1])));
+  P.racs.forEach((q,i)=>stand(g,Math.floor(t*6+i)%2?'rac_up0':'rac_up1',P.x+q[0],top(q[1])-(RM?0:Math.abs(Math.round(Math.sin(t*7+q[2])*3))),'lit',false,0));
+}
+function render(){
+  const b=S.beam,bx=Math.round(b.x),by=Math.round(b.y),m=S.mode;
+  drawWorld(gL,'lit');drawWorld(gN,'night');
+  gO.drawImage(cN,0,0);if(!S.noLamp)lampPool(gO); /* noLamp: only the tests set it, to compare the two pictures */
+  const dim=S.dim>0,R=Math.round(S.R+(S.flashT>0&&!RM?5:0));
+  if(m!=='over'){
+    lightAt(gO,bx,by,R,dim);
+    if(S.flashT>0&&!RM)ring(gO,bx,by,R+2+Math.round((.16-S.flashT)*60),1,PAL['4']);
+    if(m==='play'){gO.fillStyle=dim?PAL.x:PAL['4'];for(const d of[[-3,0],[3,0],[0,-3],[0,3]])gO.fillRect(bx+d[0],by+d[1],1,1)}
+  }
+  /* rings, names, words and numbers: seen in the dark too. None on the game-over screen: its panel has the board */
+  const rings=[],over=m==='over';if(!over)for(const r of S.racs)if(r.hold>0)rings.push([r.cx,r.cy,r.hold,PAL.e]);
+  const p=over?null:S.pom;if(p&&p.hold>0)rings.push([p.cx,p.cy,p.hold,PAL.P]);
+  if(!over&&S.cat&&S.cat.hold>0)rings.push([S.cat.cx,S.cat.cy,S.cat.hold,PAL.y]);
+  for(const q of rings){ring(gO,q[0],q[1],13,1,PAL.k);ring(gO,q[0],q[1],13,q[2],q[3]);ring(gO,q[0],q[1],12,q[2],q[3])}
+  if(p&&pomShown(p)&&p.x>-10&&p.x<W+10){const b=tagBox(p),tx=b[0],ty=b[1],tw=b[2];
+    gO.fillStyle=TAG_RIM;gO.fillRect(tx-1,ty-1,tw+2,11);gO.fillStyle=PAL['='];gO.fillRect(tx,ty,tw,9);gO.fillStyle=PAL['~'];gO.fillRect(tx,ty,tw,1);
+    text(gO,'PASHMAK',tx+3,ty+2,TAG_INK);gO.fillStyle=TAG_RIM;gO.fillRect(Math.round(p.x),ty+10,1,3)}
+  if(!over){for(const r of S.racs)if(r.state==='tug'&&(RM||Math.floor(S.t*8)%2))put(gO,'bang',r.x+9,r.y-30,'lit');
+    for(const r of S.racs)if(r.fz>0&&alive(r))put(gO,'bang',r.cx-2,r.cy-22,'lit')}
+  if(!over)for(const w of S.words){const up=Math.round(w.t*w.v);text(gO,w.s,w.x,w.y-up,PAL[w.col]||PAL.w,1,PAL.k,.5)}
+  if(!over)for(const q of S.pops){const up=Math.round(q.t*CFG.popRise);text(gO,q.s,q.x,q.y-up,PAL[q.col]||PAL.y,q.t<.12&&!RM?2:1,PAL.k,.5)}
+  drawStrip(gO);
+  drawHUD(gO);
+  drawOverlay(gO);
+  /* onto the page's canvas, whole pixels */
+  let sx=0,sy=0;if(S.shake>0&&!RM&&m!=='paused'){sx=Math.round(Math.sin(S.t*91)*1.4);sy=Math.round(Math.cos(S.t*77)*1.4)}
+  X.imageSmoothingEnabled=false;
+  if(sx||sy){X.fillStyle='#0b0e22';X.fillRect(0,0,cv.width,cv.height)}
+  X.drawImage(cO,0,0,W,H,sx*K,sy*K,W*K,H*K);
+  const cur=m==='play'?'none':'default';if(cv.style.cursor!==cur)cv.style.cursor=cur;
+}
+
+/* ---------- the page's one canvas: size and place ---------- */
+const cv=document.getElementById('board'),X=cv.getContext('2d');let K=1,view={left:0,top:0,scale:1};
+function fit(){
+  const d=window.devicePixelRatio||1,iw=window.innerWidth,ih=window.innerHeight;
+  const fd=Math.floor(Math.min(iw*d/W,ih*d/H)*1e6)/1e6,n=Math.floor(fd+1e-6),ok=n>=1&&n>=.85*fd,s=(ok?n:fd)/d;
+  if(!(s>0))return;
+  /* a whole scale is drawn pixel for pixel; another is drawn larger and smoothed down, so pixels stay even */
+  K=ok?n:Math.min(8,Math.max(1,Math.ceil(fd)));
+  if(cv.width!==W*K||cv.height!==H*K){cv.width=W*K;cv.height=H*K}
+  const w=W*s,h=H*s,left=Math.round((iw-w)/2*d)/d,top=Math.round((ih-h)/2*d)/d;
+  cv.style.width=w+'px';cv.style.height=h+'px';cv.style.left=left+'px';cv.style.top=top+'px';
+  cv.style.imageRendering=ok?'':'auto';
+  view={left,top,scale:s};
+  if(S)render();
+}
+
+/* ---------- keys and pointer ---------- */
+const keys={left:false,right:false,up:false,down:false},held={};
+let pointerSeen=false;
+/* the page has the keyboard (in Dew it has not after Esc, or under the address bar): the paused screen says how to go on */
+let focused=true;try{focused=document.hasFocus()}catch(e){}
+const KEYMAP={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',a:'left',d:'right',w:'up',s:'down',KeyA:'left',KeyD:'right',KeyW:'up',KeyS:'down'};
+function syncKeys(){for(const d of['left','right','up','down'])keys[d]=false;for(const k in held)if(held[k])keys[held[k]]=true}
+function dropKeys(){for(const k in held)delete held[k];syncKeys()}
+/* away: the keyboard is not the game's after this pause (Esc in Dew hands it back to the browser), so only a click goes on */
+function pause(away){if(S.mode==='play'||S.mode==='banner'){S.prev=S.mode;S.mode='paused';dropKeys();say(away?'Paused. Click the game to resume.':'Paused. Click or press Space to resume.')}}
+function resume(){if(S.mode==='paused'){S.mode=S.prev;dropKeys();say('')}}
+function restart(){if(S.mode==='over'&&S.overT>=CFG.overGuard)startGame()}
+/* returns true when the key was the game's */
+function onKey(k,down,repeat){
+  /* a letter is one key whatever Shift makes of its name between down and up ("KeyD", "D", "d") */
+  const name=/^Key[A-Z]$/.test(k)?k[3].toLowerCase():k.length===1?k.toLowerCase():k,dir=KEYMAP[k]||KEYMAP[name];
+  /* a repeat keeps a key that is down; it never starts one. After a pause, or losing focus, only a fresh press moves the light */
+  if(dir){if(!down)delete held[name];else if(!repeat||held[name])held[name]=dir;syncKeys();return true}
+  if(name===' '||name==='Space'||name==='Spacebar'||name==='Enter'){
+    if(down&&!repeat){if(S.mode==='title')startGame();else if(S.mode==='paused')resume();else if(S.mode==='over')restart();else flash()}
+    return true}
+  if(name==='p'){if(down&&!repeat){if(S.mode==='paused')resume();else pause()}return true}
+  if(name==='Escape'||name==='Esc'){if(down&&!repeat)pause(!!DEW);return true}
+  if(name==='m'){if(down&&!repeat)toggleSound();return AUDIO}
+  return false;
+}
+/* a pointer event in scene pixels, clamped to where the light can be; [2]: was it on the board (not in the margin around it) */
+function toScene(e){const r=cv.getBoundingClientRect(),s=r.width/W||1,x=(e.clientX-r.left)/s,y=(e.clientY-r.top)/s;return[clamp(x,0,W),clamp(y,TOP,HUD),x>=0&&x<W&&y>=0&&y<H]}
+function setPointer(x,y){S.beam.x=clamp(x,0,W);S.beam.y=clamp(y,TOP,HUD);pointerSeen=true}
+/* a press anywhere on the page starts, resumes or restarts; only a press on the board is a flash */
+function press(x,y,onIt){
+  if(S.mode==='title'){startGame();setPointer(x,y);return}
+  if(S.mode==='paused'){resume();setPointer(x,y);return}
+  if(S.mode==='over'){restart();return}
+  setPointer(x,y);if(onIt!==false)flash();
+}
+window.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  wake();
+  const k=KEYMAP[e.key]||e.key===' '||e.key.length>1?e.key:(e.code&&e.code.indexOf('Key')===0?e.code:e.key);
+  if(onKey(k,true,e.repeat))e.preventDefault();
+});
+window.addEventListener('keyup',e=>{const k=KEYMAP[e.key]||e.key===' '||e.key.length>1?e.key:(e.code&&e.code.indexOf('Key')===0?e.code:e.key);if(onKey(k,false,false)&&!(e.metaKey||e.ctrlKey||e.altKey))e.preventDefault()});
+window.addEventListener('mousemove',e=>{if(S.mode==='paused'||S.mode==='over')return;const p=toScene(e);setPointer(p[0],p[1])});
+window.addEventListener('mousedown',e=>{if(e.button!==0)return;wake();try{cv.focus({preventScroll:true})}catch(x){}const p=toScene(e);press(p[0],p[1],p[2]);e.preventDefault()});
+window.addEventListener('contextmenu',e=>e.preventDefault());
+/* losing focus lets go of every held key on every screen (a key let go elsewhere never reaches the game), then pauses play */
+window.addEventListener('blur',()=>{focused=false;dropKeys();pause()});
+window.addEventListener('focus',()=>{focused=true});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){dropKeys();pause()}});
+window.addEventListener('resize',fit);
+
+/* ---------- what the page tells Dew and the tests ---------- */
+const r1=v=>Math.round(v*10)/10;
+function pub(full){
+  const rc=cv.getBoundingClientRect(),p=S.pom;
+  const o={mode:S.mode,night:S.night,score:S.score,best:best(),tabs:tabsLeft(),combo:comboNow(),caught:S.caught,sound:sound,soundAvailable:AUDIO,
+    beam:{x:r1(S.beam.x),y:r1(S.beam.y)},
+    raccoons:S.racs.filter(r=>!r.dead).map(r=>{const c=center(r);r.cx=c[0];r.cy=c[1];const q={x:r1(c[0]),y:r1(c[1]),kind:r.kind,state:r.frozen?'frozen':r.state,lit:r.lit,onBoard:onBoard(c[0],c[1]),catchable:clickCatches(r)};
+      if(full){q.id=r.id;q.hold=r1(r.hold*100)/100;q.hidden=r.state==='hide'&&!r.frozen;q.tab=r.tab;q.carry=r.carry;q.hat=r.hat;q.fx=r1(r.x);q.fy=r1(r.y)}return q}),
+    pashmak:p?{x:r1(p.x),y:r1(p.y-9),state:p.state,petted:p.petted,lit:p.lit,onBoard:onBoard(p.x,p.y-9)}:null,
+    view:{left:rc.left,top:rc.top,scale:rc.width/W}};
+  if(full){const c=S.cat;
+    Object.assign(o,{need:S.need,nightCaught:S.nightCaught,foundShown:foundShown(),found:S.found,time:r1(S.t*1000)/1000,nightTime:r1(S.nt*1000)/1000,dim:S.dim>0,freeze:Math.max(0,r1(S.freezeT*100)/100),radius:S.R,speed:S.speed,tempo:Math.round(S.tempo*1000)/1000,onMax:S.onMax,
+      tabState:S.tabs.map(t=>t.state),tabNames:TABS.map(t=>t[0]),clues:S.words.map(w=>({x:r1(w.x),y:r1(w.y),text:w.s})),pops:S.pops.map(q=>q.s),popsAt:S.pops.map(q=>({x:r1(q.x),y:q.y-Math.round(q.t*CFG.popRise),text:q.s,big:q.t<.12})),tag:p&&pomShown(p)?tagBox(p):null,
+      cat:c?{x:r1(c.x),y:r1(c.y-6),state:c.state,lit:c.lit,hold:r1(c.hold*100)/100}:null,event:S.ev,shake:S.shake>0,alert:S.alertT>0,alertLine:(a=>a?{kind:a.kind,text:a.s}:null)(alertLine()),overTime:r1(S.overT*100)/100,
+      reducedMotion:RM,backing:K,parts:S.parts.length,said:sayEl?sayEl.textContent:''})}
+  return o;
+}
+window.__raccoonState=()=>pub(false);
+/* Dew draws the raccoons that are out at its sidebar itself (ROWS), with these: the run, carry and climb frames as a
+   shape and as eyes, and the named tabs as the game draws them, as PNG text. Dew asks once, after the page is in */
+/* Dew says which named tabs' rows are on screen in its sidebar (a bit a tab), whenever that changes */
+window.__raccoonRows=m=>{m=Math.floor(Number(m));if(m>=0&&m<32)rowsSeen=m;return rowsSeen};
+/* Dew's light, pointed at its sidebar, found the raccoon that is out at tab i's row: it is found, as by the light on
+   the board (with the tab, if it had it already), and shows at the board's left edge */
+window.__raccoonScare=i=>{i=Math.floor(Number(i));if(!(i>=0&&i<5)||S.mode!=='play')return false;
+  const r=S.racs.find(q=>q.kind==='thief'&&q.state==='raid'&&q.tab===i&&alive(q));if(!r)return false;
+  r.x=8;r.cx=8;r.cy=r.y-7;find(r,false);return true};
+/* Dew asks how many real seconds from now the raccoon that is out at tab i's row has the tab (-1: none is on its way
+   there), so its own raccoon walks in to be at the row just then and never stands waiting */
+window.__raccoonGrabIn=i=>{i=Math.floor(Number(i));const r=S.racs.find(q=>q.kind==='thief'&&q.state==='raid'&&q.tab===i&&alive(q));
+  if(!r||r.carry)return -1;const left=r.t/(S.tempo||1)-backOf(r);return Math.round(Math.max(0,left)*1000)/1000};
+/* Dew says tab i's row was not in sight as the raccoon out there took it (it went in the instant before; Dew tells
+   which rows are seen a few times a second): the tab stays where it is and the raccoon gives up. Nothing is ever taken
+   from a row the person can't see */
+window.__raccoonDrop=i=>{i=Math.floor(Number(i));if(!(i>=0&&i<5))return false;
+  /* still out with it, or already on its way across the board with it. (Dew answers the moment it hears of the grab,
+     and a raccoon is at least a second from being away with a tab) */
+  const r=S.racs.find(q=>q.kind==='thief'&&(q.state==='raid'||q.state==='carry')&&q.tab===i&&q.carry&&alive(q));if(!r)return false;
+  giveUp(r);return true};
+window.__raccoonSprites=()=>{try{const u=c=>c.toDataURL('image/png');
+  const R=['rac_run0','rac_run1','rac_run2'],C=['rac_up0','rac_up1'],K=['rac_cl0','rac_cl1'],all=v=>({run:R.map(n=>u(spr(n,v))),carry:C.map(n=>u(spr(n,v))),climb:K.map(n=>u(spr(n,v)))});
+  /* shape: the whole raccoon in one color, which Dew draws faintly over its sidebar. eyes: what glows. Dew never draws
+     the raccoon itself out there: only its eyes and shape */
+  /* back, edgeBack, topBack: the seconds between a raccoon having a tab and its being back on the board, gone by the far
+     edge, or gone over the window's top. climb: the two frames of one on a pipe, for the way down the gutter and up it */
+  return JSON.stringify({shape:all('#ffffff'),eyes:all('glow'),tabs:TABS.map((t,i)=>t[2]?u(tabC(i,'on')):''),
+    back:CFG.raidBack,edgeBack:CFG.sneakBack,topBack:CFG.topBack})}catch(e){return''}};
+
+/* ---------- start ---------- */
+BG.lit=paintBG('lit');BG.night=paintBG('night');BG.lamp=lampMotes(paintBG('lamp'));
+fresh(TEST?1:((Date.now()&0x7fffffff)^0x5bd1e995)>>>0);
+fit();
+try{cv.focus({preventScroll:true})}catch(e){}
+if(TEST){
+  window.__raccoonTest={
+    cfg:CFG,sheet,
+    seed(n){fresh(n);pointerSeen=true;dropKeys();games=0},
+    step(n){n=n||1;for(let i=0;i<n;i++)step()},
+    draw(){render()},
+    pointer(x,y){setPointer(x,y)},
+    click(x,y){if(x!==undefined)press(x,y);else press(S.beam.x,S.beam.y)},
+    key(k,down,repeat){return onKey(k,down!==false,!!repeat)},
+    tap(k){onKey(k,true,false);onKey(k,false,false)},
+    state(){return pub(true)},
+    night(n){S.mode='play';S.racs=[];S.occ=SPOTS.map(()=>0);S.tabs.forEach(t=>{if(t.state!=='lost'){t.state='here';t.by=0}});S.cat=null;S.pom=null;S.ev=0;S.freezeT=0;setNight(n)},
+    manual(on){S.manual=on!==false},
+    clear(){S.racs=[];S.occ=SPOTS.map(()=>0);S.pom=null;S.cat=null;S.ev=0;S.tabs.forEach(t=>{t.by=0;if(t.state==='held')t.state='here'})},
+    spawn(kind,o){
+      o=o||{};let r;
+      if(kind==='thief'){r=spawnThief(o.tab,!!o.scripted);if(!r)return 0;
+        if(o.state){r.state=o.state;const rx=ROUTES[r.route];
+          if(o.state==='climb'){r.x=rx;r.y=o.y||90}
+          if(o.state==='tug'){r.x=tabCx(r.tab);r.y=LEDGE;r.t=tugFor(r)}
+          if(o.state==='carry'){r.carry=true;S.tabs[r.tab].state='held';r.y=GROUND+2;r.x=o.x===undefined?rx:o.x;r.dir=o.dir||(r.x<W/2?-1:1)}}}
+      else if(kind==='cart'){S.pr.cart.gone=false;if(o.x!==undefined)S.pr.cart.x=o.x;r=spawnCart();if(o.dir)r.dir=o.dir}
+      else if(kind==='trench'){r=spawnTrench(o.side);if(o.x!==undefined)r.x=o.x;if(o.y!==undefined)r.y=o.y}
+      else if(kind==='cat'){spawnCat();const c=S.cat;if(o.x!==undefined){c.x=o.x;c.gx=o.x;c.state='sit';c.t=o.sit||60;c.life=60}return -1}
+      else{r=spawnScamp(kind,o.side,!!o.wild);if(o.open)r.ph=CFG.eyesShut+.3-S.t;if(o.x!==undefined){r.x=o.x;r.y=r.gy=o.y||140}
+        if(o.spot!==undefined){pickGoal(r,o.spot);if(o.state==='hide'||o.state==='peek'){r.x=r.gx;r.y=r.goY;r.state=o.state;r.t=o.t||30;r.ct=o.state==='hide'?(o.quiet?99:.05):0}}
+        else if(o.state==='rummage'){freeSpot(r);r.state='rummage';r.t=o.t||30;r.ct=.2}
+        else if(o.x!==undefined&&!r.hat){freeSpot(r);r.gx=o.gx===undefined?r.x:o.gx;r.goY=r.y;r.state=o.gx===undefined?'rummage':'dash';r.t=o.t||30;r.ct=o.quiet?99:.2}}
+      return r?r.id:0;
+    },
+    pashmak(o){o=o||{};spawnPom(o.side||-1);const p=S.pom;if(o.x!==undefined){p.x=o.x;p.sat=true}if(o.sit){p.state='sit';p.t=o.sit}S.pomDone=true;return true},
+    set(o){for(const k in o)S[k]=o[k]},
+    pixels(){ /* the picture a person sees, one value per scene pixel */
+      const c=this._c||(this._c=mk(W,H)),g=this._g||(this._g=c.getContext('2d',{willReadFrequently:true}));g.imageSmoothingEnabled=false;g.drawImage(cv,0,0,cv.width,cv.height,0,0,W,H);return g.getImageData(0,0,W,H).data},
+    /* where the picture shows a color (a person's eyes on the screen): [[x,y],...] */
+    find(hexes,y0,y1,tol){
+      render();const d=this.pixels(),want=hexes.map(h=>rgb(h)),out=[];tol=tol||0;
+      for(let y=y0||TOP;y<(y1||HUD);y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;for(const w of want)if(Math.abs(d[i]-w[0])<=tol&&Math.abs(d[i+1]-w[1])<=tol&&Math.abs(d[i+2]-w[2])<=tol){out.push([x,y]);break}}
+      return out}
+  };
+  render();
+}else{
+  let last=0,acc=0;
+  const loop=ts=>{
+    window.requestAnimationFrame(loop);
+    const d=Math.min(.25,Math.max(0,(ts-last)/1000));last=ts;acc+=d;let n=0;
+    while(acc>=CFG.dt&&n<CFG.maxSteps){step();acc-=CFG.dt;n++}
+    if(n===CFG.maxSteps)acc=0;
+    render();
+  };
+  window.requestAnimationFrame(ts=>{last=ts;loop(ts)});
+}
+})();
+</script>
+</body>
+</html>
