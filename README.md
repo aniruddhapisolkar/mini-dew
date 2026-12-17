@@ -4,7 +4,7 @@ Experimental macOS WebKit fork of [Dew](https://github.com/computer-agent-labs/d
 
 ## Install on Apple silicon
 
-[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.3/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
+[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.4/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
 
 This preview is ad hoc signed and has not been notarized. macOS may block the first launch.
 
@@ -18,11 +18,12 @@ Open `build/DerivedData/Build/Products/Release/Dew.app`. This development build 
 
 ## Extensions
 
-On macOS 15.4 or newer, open **Extensions → Install extension** or **+ → Install from ZIP or folder**. Choose a trusted ZIP archive or folder with `manifest.json` at its top level. Review the requested access, click **Install**, then reload open pages.
+On macOS 15.4 or newer, Dew loads Chromium extensions natively through WebKit (`WKWebExtension`) paired with a compatibility staging and API bridge layer (`ChromeExtensionPackager`, `ChromeCompatScript`, `AdBlockRuleConverter`, `WebKitCompatBridge`):
 
-The browser keeps a copy per shared profile and restores installed extensions and their enabled state on launch. Private and isolated profiles do not load them. Remove the old copy before installing a new version.
-
-This is experimental WebExtension support. Start with simple content scripts. Chrome Web Store installation, automatic updates, toolbar popups, native messaging and full Chrome API compatibility are unavailable. Some existing interface controls still refer to Chromium features.
+- **Install sources**: Open **Extensions → Install extension** or **+ → Install from `.crx`, `.zip`, or folder**, drop raw `.crx`/`.zip` packages directly into the profile's `WebExtensions` folder, or install directly from the Chrome Web Store (**Add to Dew** on `chromewebstore.google.com`). CRX2/CRX3 signatures are parsed for authentic 32-character Chrome extension IDs.
+- **Profiles & isolation**: Installed extensions are normalized once per shared profile, restore automatically with enabled/disabled state across launches, respect private window opt-ins, and can be assigned per-workspace in isolated profiles.
+- **Supported surfaces & blockers**: Supports MV2 and MV3 backgrounds (`service_worker`, `scripts`, persistent `background.page`), `chrome-extension://` tabs/options/side panels, toolbar popups, keyboard commands, context menu items, native messaging hosts, and polyfilled Chrome APIs (`chrome.privacy`, `chrome.bookmarks` backed by Shelves, `chrome.history`, `chrome.downloads`, `chrome.notifications`, `chrome.sidePanel`, `chrome.offscreen`, `chrome.management`, `chrome.browsingData`, `chrome.storage.managed`). MV2 ad blockers declaring `webRequestBlocking` (such as uBlock Origin MV2) compile bundled filter lists into `WKContentRuleList` blockers in WebKit alongside a `webRequestBlocking` dynamic feedback bridge.
+- **Known limits**: WebKit MV2/MV3 differences remain for extensions requiring blocking synchronous `webRequest` header rewriting before network send, non-declarative Chrome-only APIs not backed by macOS/WebKit equivalents, or extensions whose bundled startup code enforces browser-specific microtask timing checks.
 
 ## Limitations
 
