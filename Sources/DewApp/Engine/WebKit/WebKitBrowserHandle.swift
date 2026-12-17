@@ -25,8 +25,10 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
   var pageEngine: PageEngine { .webkit }
   var capabilities: PageCapabilities { .none }
 
-  let webView: DewWebView
+  private(set) var webView: DewWebView
   private(set) weak var engine: WebKitBrowserEngine?
+  private var extensionConfigHostID: String?
+  private var lastAppliedAppearance: NSAppearance?
   private var observations: [NSKeyValueObservation] = []
   private(set) var closed = false
   /// A document of this page drew (`showWhenPainted`); `commits` counts its documents, so a late answer is its own's.
@@ -64,19 +66,19 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
   /// Each frame that has said what its focus is (its document's key): where `runFocusScript` reaches a field in a frame.
   private var focusFrames: [String: WKFrameInfo] = [:]
 
-  init(id: BrowserID, profile: ProfileKind, configuration: WKWebViewConfiguration, engine: WebKitBrowserEngine) {
+  init(
+    id: BrowserID,
+    profile: ProfileKind,
+    configuration: WKWebViewConfiguration,
+    engine: WebKitBrowserEngine,
+    extensionHostID: String? = nil
+  ) {
     self.id = id
     self.profile = profile
     self.engine = engine
+    self.extensionConfigHostID = extensionHostID
     let messages = WebKitMessageProxy()
     self.messages = messages
-    let controller = configuration.userContentController
-    for script in WebKitPageScripts.userScripts { controller.addUserScript(script) }
-    controller.add(messages, contentWorld: WebKitPageScripts.world, name: WebKitPageScripts.drmHandler)
-    controller.add(messages, contentWorld: WebKitPageScripts.world, name: WebKitPageScripts.mediaHandler)
-    controller.add(messages, contentWorld: WebKitPageScripts.world, name: WebKitPageScripts.editHandler)
-    controller.add(messages, contentWorld: WebKitPageScripts.world, name: WebKitPageScripts.sessionHandler)
-    controller.add(messages, contentWorld: WebKitPageScripts.world, name: WebKitPageScripts.focusHandler)
     let container = WebKitPageContainer(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
     container.wantsLayer = true
     container.layer?.backgroundColor = NSColor.white.cgColor  // until the page reports its own (`refresh`)
@@ -97,7 +99,62 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
     webView.page = self
     webView.navigationDelegate = self
     webView.uiDelegate = self
+    WebKitMessageMux.attach(self, to: configuration.userContentController)
     observe()
+  }
+
+  func handleScriptMessage(_ message: WKScriptMessage) {
+    received(message)
+  }
+
+  private func swapWebViewIfNeeded(for url: URL) -> Bool {
+    guard !closed, let engine else { return false }
+    let scheme = url.scheme?.lowercased()
+    let isExtensionURL = scheme == "chrome-extension" || scheme == "webkit-extension"
+    let targetExtID = isExtensionURL ? url.host?.lowercased() : nil
+    guard targetExtID != extensionConfigHostID else { return false }
+
+    let nextConfig: WKWebViewConfiguration
+    if isExtensionURL, let extConfig = engine.extensionConfiguration(for: url, profile: profile) {
+      engine.configureCommonWebViewConfiguration(extConfig, profile: profile, isExtensionPage: true)
+      nextConfig = extConfig
+    } else if !isExtensionURL {
+      let std = engine.makeStandardConfiguration(for: profile)
+      engine.configureCommonWebViewConfiguration(std, profile: profile, isExtensionPage: false)
+      nextConfig = std
+    } else {
+      return false
+    }
+
+    WebKitMessageMux.detach(webView: webView, from: webView.configuration.userContentController)
+    observations.removeAll()
+    webView.stopLoading()
+    webView.navigationDelegate = nil
+    webView.uiDelegate = nil
+    let oldWeb = webView
+    let wasFirstResponder = oldWeb.window?.firstResponder === oldWeb
+    let wasRevealed = oldWeb.revealed
+    let newWeb = DewWebView(frame: view.bounds, configuration: nextConfig)
+    newWeb.autoresizingMask = [.width, .height]
+    newWeb.allowsBackForwardNavigationGestures = true
+    newWeb.allowsMagnification = true
+    newWeb.appearance = lastAppliedAppearance ?? oldWeb.appearance
+    newWeb.revealed = wasRevealed
+    newWeb.alphaValue = wasRevealed ? 1 : 0
+    newWeb.page = self
+    newWeb.navigationDelegate = self
+    newWeb.uiDelegate = self
+    view.addSubview(newWeb)
+    oldWeb.removeFromSuperview()
+
+    webView = newWeb
+    extensionConfigHostID = targetExtID
+    WebKitMessageMux.attach(self, to: nextConfig.userContentController)
+    observe()
+    if wasFirstResponder {
+      newWeb.window?.makeFirstResponder(newWeb)
+    }
+    return true
   }
 
   // MARK: State
@@ -152,6 +209,17 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
     guard next != state else { return }
     state = next
     delegate?.browserDidUpdateState(self, changed: fields)
+    if #available(macOS 15.4, *) {
+      var wkProps = WKWebExtension.TabChangedProperties()
+      if fields.contains(.url) { wkProps.insert(.URL) }
+      if fields.contains(.title) { wkProps.insert(.title) }
+      if fields.contains(.loading) { wkProps.insert(.loading) }
+      if fields.contains(.audio) { wkProps.formUnion([.playingAudio, .muted]) }
+      if fields.contains(.zoom) { wkProps.insert(.zoomFactor) }
+      if !wkProps.isEmpty {
+        engine?.extensionHost?.noteTabPropertiesChanged(wkProps, for: self)
+      }
+    }
   }
 
   /// What shows behind the web view where it hasn't drawn (before its first draw, a resize strip): the page's color as
@@ -173,11 +241,14 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
   /// takes the page's color, so an inherited appearance asked the next pages for dark after a dark one on a light Mac,
   /// and a page that half supports dark drew its dark background under light-mode text. Chromium follows the Mac too.
   func applyColorScheme(_ scheme: BrowserColorScheme) {
+    let appearance: NSAppearance?
     switch scheme {
-    case .system: webView.appearance = NSAppearance(named: NSApp.effectiveAppearance.name)
-    case .light: webView.appearance = NSAppearance(named: .aqua)
-    case .dark: webView.appearance = NSAppearance(named: .darkAqua)
+    case .system: appearance = NSAppearance(named: NSApp.effectiveAppearance.name)
+    case .light: appearance = NSAppearance(named: .aqua)
+    case .dark: appearance = NSAppearance(named: .darkAqua)
     }
+    lastAppliedAppearance = appearance
+    webView.appearance = appearance
   }
 
   // MARK: Navigation
@@ -189,6 +260,7 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
       webView.evaluateJavaScript(source, completionHandler: nil)
       return
     }
+    _ = swapWebViewIfNeeded(for: url)
     // A load of Dew's own: never the redirect of one still under way (WebKit asks for both as `.other`).
     provisional = false
     pendingHistoryItem = nil
@@ -426,8 +498,7 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
     webView.stopLoading()
     webView.navigationDelegate = nil
     webView.uiDelegate = nil
-    let controller = webView.configuration.userContentController
-    controller.removeAllScriptMessageHandlers()
+    WebKitMessageMux.detach(webView: webView, from: webView.configuration.userContentController)
     for dialog in dialogs {
       dialog.onEngineCancel?()
       dialog.respond(accept: false, text: nil)
@@ -837,6 +908,15 @@ extension WebKitBrowserHandle: WKNavigationDelegate {
       return .download
     }
     if opensLinkClickElsewhere(navigationAction, url: url) { return .cancel }
+    if engine?.shouldBlockExtensionNavigation(url: url, documentURL: state.documentURL, profile: profile) == true {
+      return .cancel
+    }
+    if navigationAction.targetFrame?.isMainFrame == true, swapWebViewIfNeeded(for: url) {
+      provisional = false
+      pendingHistoryItem = nil
+      webView.load(URLRequest(url: url))
+      return .cancel
+    }
     let transition: String
     switch navigationAction.navigationType {
     case .linkActivated: transition = "link"
@@ -1213,6 +1293,7 @@ final class DewWebView: WKWebView {
     guard let page, let delegate = page.delegate else { return }
     let point = convert(event.locationInWindow, from: nil)
     let at = CGPoint(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+    let extensionMenuItems = page.engine?.extensionMenuItems(for: page) ?? []
     // Dew's page items are for a right-click in the page itself (as on a Chromium page).
     let prefix = "WKMenuItemIdentifier"
     if menu.items.contains(where: { item in
@@ -1220,16 +1301,25 @@ final class DewWebView: WKWebView {
       return Self.targetItemNames.contains(String(id.dropFirst(prefix.count)))
     }) {
       replaceSearchWeb(in: menu, page: page, delegate: delegate, at: at)
+      appendExtensionMenuItems(extensionMenuItems, to: menu)
       return
     }
     let context = ContextMenuContext(pageURL: url, point: at)
     let actions = delegate.browser(page, contextMenuActionsFor: context).filter { $0.placement == .top }
-    guard !actions.isEmpty else { return }
-    menu.addItem(.separator())
-    for action in actions {
-      if action.isSeparator { menu.addItem(.separator()); continue }
-      menu.addItem(item(for: action, context: context))
+    if !actions.isEmpty {
+      menu.addItem(.separator())
+      for action in actions {
+        if action.isSeparator { menu.addItem(.separator()); continue }
+        menu.addItem(item(for: action, context: context))
+      }
     }
+    appendExtensionMenuItems(extensionMenuItems, to: menu)
+  }
+
+  private func appendExtensionMenuItems(_ items: [NSMenuItem], to menu: NSMenu) {
+    guard !items.isEmpty else { return }
+    menu.addItem(.separator())
+    for item in items { menu.addItem(item) }
   }
 
   /// WebKit's "Search With <engine>" on a selection: Dew's selection items in its place once the selection reads, none

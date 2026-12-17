@@ -1013,11 +1013,13 @@ final class ExtensionsSystem {
 
   func loadUnpacked() {
     let panel = NSOpenPanel()
-    panel.title = "Install a WebKit-compatible extension"
-    panel.message = "Choose a ZIP or folder with manifest.json at the top level."
+    panel.title = "Install a Chrome extension"
+    panel.message = "Choose a .crx package, .zip archive, or unpacked folder with manifest.json."
     panel.prompt = "Install"
     panel.canChooseFiles = true
-    panel.allowedContentTypes = [.zip, .folder]
+    var types: [UTType] = [.zip, .folder]
+    if let crx = UTType(filenameExtension: "crx") { types.append(crx) }
+    panel.allowedContentTypes = types
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     guard panel.runModal() == .OK, let url = panel.url else { return }

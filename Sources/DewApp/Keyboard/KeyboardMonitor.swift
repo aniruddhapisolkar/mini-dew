@@ -862,6 +862,12 @@ final class KeyboardMonitor {
       return true
     }
     var consumed = handling(from: window) { pipeline.handleUnconsumedKeyDown(KeyEvent(event), snapshot: snapshot) }
+    if !consumed, !snapshot.editableFocused, #available(macOS 15.4, *),
+       let sessionExt = (NSApp.delegate as? AppDelegate)?.services?.engine.underlying.extensions as? SessionExtensions,
+       let app = (window?.windowController as? MainWindowController)?.app {
+      let profile = app.focusedTab.flatMap { app.runtime.browser(for: $0)?.profile } ?? .shared
+      consumed = sessionExt.performNonActionCommand(for: event, profile: profile)
+    }
     if !consumed, !chromiumRedispatches, !snapshot.editableFocused { consumed = performMenuKeyEquivalent(event) }
     noteSecondPass(event, consumed: consumed)
     return consumed

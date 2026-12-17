@@ -1790,6 +1790,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let extensions = ExtensionsSystem(commands: commands, controller: app.engine.extensions,
                                       userDataDirectory: options.dataDirectory)
     app.extensions = extensions
+    if #available(macOS 15.4, *),
+       let sessionExtensions = app.engine.underlying.extensions as? SessionExtensions {
+      app.services.extensionHost = WebKitExtensionHost(services: app.services, extensions: sessionExtensions)
+    }
     // Extensions controlling pages (`chrome.debugger`): their page markers and Stop.
     ExtensionDebuggers.shared.connect(app.engine.extensions) { [weak app] browser in app?.runtime.tab(forBrowser: browser)?.id }
     // A page Chrome made (an extension's `chrome.tabs.create`) reaches Dew once Chrome's window is known, after the

@@ -52,6 +52,13 @@ final class AppServices {
   @ObservationIgnored var commandSystem: CommandSystem?
   /// Extensions UX (`ExtensionsSystem`); the shell hosts its views.
   @ObservationIgnored var extensions: ExtensionsSystem?
+  /// Connects Dew windows, tabs, library, history, downloads, and toasts to `WKWebExtensionController`.
+  @ObservationIgnored private var _extensionHost: AnyObject?
+  @available(macOS 15.4, *)
+  var extensionHost: WebKitExtensionHost? {
+    get { _extensionHost as? WebKitExtensionHost }
+    set { _extensionHost = newValue }
+  }
   /// Task Manager's list (`TaskManager`): the window, `dew tasks` and Dew Agent share one, so its CPU is since the last
   /// list any of them took.
   var taskManager: TaskManager {

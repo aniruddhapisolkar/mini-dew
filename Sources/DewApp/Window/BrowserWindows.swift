@@ -97,6 +97,7 @@ final class BrowserWindows {
     guard let index = entries.firstIndex(where: { $0.app === app }) else { return }
     entries[index].controller = controller
     configureWindow?(app, controller)
+    if #available(macOS 15.4, *) { services.extensionHost?.noteWindowOpened(app) }
   }
 
   /// Builds a window on `workspace` and shows it: in front and key, or behind the active one (`makeKey` false: restored
@@ -304,6 +305,7 @@ final class BrowserWindows {
     // Its page in front may be another than the last window's with the same workspace: the side panel follows it.
     services.extensions?.sidePanels.activePageDidChange()
     controller(of: app)?.windowBecameActive()
+    if #available(macOS 15.4, *) { services.extensionHost?.noteWindowFocused(app) }
     saveWindows()
   }
 
@@ -489,6 +491,7 @@ final class BrowserWindows {
     }
     app.closeHTMLFullscreenWindows()
     app.windowDidClose()
+    if #available(macOS 15.4, *) { services.extensionHost?.noteWindowClosed(app) }
     services.hints?.windowClosed(app)
     // The controller (and its window) go once AppKit is done closing it.
     let controller = entries[index].controller
@@ -726,6 +729,7 @@ extension BrowserWindows: ActionEffects {
   /// isn't the active one (its right-click doesn't make it key) acts there too. The window still displaying it comes
   /// first: a favorite its window has just closed (`closeFavoriteInOtherWindow`) is no window's favorite any more.
   func unload(_ tab: BrowserTab) {
+    if #available(macOS 15.4, *) { services.extensionHost?.noteTabClosed(tab) }
     let displaying = entries.first { !$0.app.isClosed && $0.app.displayedPrimaryTab === tab }?.app
     (displaying?.effects ?? effects(for: tab)).unload(tab)
   }
@@ -766,7 +770,10 @@ extension BrowserWindows: ActionEffects {
   var isRightPanelModal: Bool { (closing?.effects ?? activeEffects).isRightPanelModal }
   func restoreRightPanel(_ shown: RightPanelShown) { (closing?.effects ?? activeEffects).restoreRightPanel(shown) }
   func updateExtensionSidePanelReturn(wantsSideOpen: Bool) { (closing?.effects ?? activeEffects).updateExtensionSidePanelReturn(wantsSideOpen: wantsSideOpen) }
-  func didActivate(_ tab: BrowserTab) { effects(for: tab).didActivate(tab) }
+  func didActivate(_ tab: BrowserTab) {
+    effects(for: tab).didActivate(tab)
+    if #available(macOS 15.4, *) { services.extensionHost?.noteTabActivated(tab, previous: nil) }
+  }
   func willSwitchWorkspace(from: Workspace?, to: Workspace) { activeEffects.willSwitchWorkspace(from: from, to: to) }
   func didSwitchWorkspace(from: Workspace?, to: Workspace) { activeEffects.didSwitchWorkspace(from: from, to: to) }
   func hubEnteredAfterAway(_ hub: Workspace) { activeEffects.hubEnteredAfterAway(hub) }
