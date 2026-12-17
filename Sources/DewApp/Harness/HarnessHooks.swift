@@ -2,7 +2,6 @@
 #if DEW_E2E
 import AppKit
 import DewCore
-import DewEngine
 
 /// What the app calls in the test harness (Sources/DewApp/Testing), all in one place. The harness reaches into the app
 /// freely (`@testable import Dew`); the app reaches the harness only through these.

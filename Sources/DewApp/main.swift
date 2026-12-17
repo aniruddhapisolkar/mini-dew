@@ -1,6 +1,5 @@
 import AppKit
 import DewCore
-import DewEngine
 
 // Boot sequence (owned by the host). The parts plug in via:
 //   Engine  → EngineWiring.makeEngine / EngineHarness.run   (Sources/DewApp/Engine)
@@ -8,7 +7,7 @@ import DewEngine
 //   E2E     → E2EHooks.install                              (Sources/DewApp/Testing)
 
 @objc(DewApplication)
-final class DewApplication: DewEngineApplication {
+final class DewApplication: NSApplication {
   /// Called after a key-up was dispatched (a missed one still releases the keyboard pipeline's hold state; see
   /// `KeyboardMonitor.keyUpDispatched`).
   @MainActor var keyUpDispatched: ((NSEvent) -> Void)?
@@ -69,8 +68,6 @@ final class DewApplication: DewEngineApplication {
       }
       return
     }
-    // The message pump's bound (DewPumpBound.h): the paths below that return before `super.sendEvent` count too.
-    Self.notePumpActivity(for: event)
     guard Self.personOrAgentInput.contains(eventType) else { return dispatchEvent(event) }
     // Whose it is decides what it may press (`AgentInput`): an agent's when a command is sending it now, or sent or
     // posted it earlier (`WindowInput.isAgents`: a key Chromium hands back); the person's otherwise, even while a command
@@ -155,19 +152,6 @@ if !launchOptions.ignoredTestRunSwitches.isEmpty {
 // Opened from the disk image or App Translocation (`InstallerHandoff`): the copy in Applications opens instead, or Dew asks
 // or offers to move there, before anything below reads the engine's files or touches the data folder.
 MainActor.assumeIsolated { InstallerHandoff.checkBeforeStart(&launchOptions) }
-// Overlap cold disk page-in of the Chromium Embedded Framework and helper binaries with AppKit startup using pure-C
-// `dispatch_async_f` F_RDADVISE read-ahead (zero Swift/ARC allocations across PartitionAlloc's zone swap).
-if !launchOptions.mockEngine, ProcessInfo.processInfo.environment["DEW_NO_CEF_PREFAULT"] != "1" {
-  let frameworks = Bundle.main.bundleURL.appendingPathComponent("Contents/Frameworks")
-  if !LaunchPrefetch.isPartitionAllocActive {
-    prefaultFileAsync(frameworks
-      .appendingPathComponent("Chromium Embedded Framework.framework/Chromium Embedded Framework").path)
-  }
-  prefaultFileAsync(frameworks
-    .appendingPathComponent("Dew Helper (Renderer).app/Contents/MacOS/Dew Helper (Renderer)").path)
-  prefaultFileAsync(frameworks
-    .appendingPathComponent("Dew Helper (GPU).app/Contents/MacOS/Dew Helper (GPU)").path)
-}
 let app = DewApplication.shared
 
 MainActor.assumeIsolated {
@@ -189,18 +173,14 @@ MainActor.assumeIsolated {
   // One Dew per profile (`ProfileLock`), before anything else touches it (already held when the installer's question
   // took it, `InstallerHandoff`). A second copy (`open -n`, another copy of the
   // app) starts nothing: no engine, no clean-up, no logs, no run record. It shows the copy that owns the profile and
-  // quits (links and files reach a running Dew through Apple Events, never a second process). A lock that can't be
-  // taken at all isn't another copy: the app runs without it.
-  // Only a copy that owns the profile reads its database beside the engine start (`LaunchPrefetch.starter`): without the
-  // lock, Chromium's own check at CefInitialize is the only thing that stops a second copy, and it must not have run the
-  // database's migrations by then (as before the early start).
+  // quits (links and files reach a running Dew through Apple Events, never a second process).
   let ownsProfile: Bool
   switch ProfileLock.holdForLifetime(in: profile) {
   case .owned: ownsProfile = true
   case .heldElsewhere(let pid): SecondCopy.showOwnerAndQuit(ownerPID: pid)
   case .unavailable(let code):
-    NSLog("Dew: the profile lock couldn't be taken (errno %d: %s); running without it", code, strerror(code))
-    ownsProfile = false
+    NSLog("Dew: cannot lock the profile (errno %d: %s)", code, strerror(code))
+    exit(EX_CANTCREAT)
   }
   if launchOptions.resetState, launchOptions.userDataDirectory != nil {
     // Everything but the lock this copy holds.
@@ -209,14 +189,10 @@ MainActor.assumeIsolated {
       try? FileManager.default.removeItem(at: item)
     }
   }
-  // Data a newer Dew's engine upgraded (`EngineDataMarker`): an older build says so and quits before it touches anything
-  // in the folder (its run record, the accounts' folders, the engine).
-  // Data a newer Dew moved to a newer format of its own (`DataFormat`) is checked in the same step, and one alert says so.
   NewerEngineGuard.checkBeforeStart(launchOptions)
   // This build's data format goes into `Accounts/DataFormat.json` before anything below migrates the data (the names,
   // the accounts' folders, the database), so an older Dew opened after it never runs on what it can't read.
   NewerEngineGuard.raiseDataFormat(launchOptions)
-  // In someone's own Dew the check loads the CEF framework (to read its version), so its time shows apart from the lock's.
   LaunchMarks.mark("main.engineGuardChecked")
   // The AI switches' settings under their keys from before sync format 2 take their keys now, before anything below
   // reads them, once NewerEngineGuard let this build run.
@@ -231,34 +207,10 @@ MainActor.assumeIsolated {
     do { accountData = try AccountDataWiring.open(options: &launchOptions) } catch { AccountDataWiring.failed(error) }
   }
   LaunchMarks.mark("main.accountDataOpened")
-  // Warm SQLite DB and Chromium profile Preferences into the OS page cache off-main via pure-C F_RDADVISE
-  // while AppKit boots and CEF initializes (safe across PartitionAlloc's zone swap).
-  if ownsProfile, !launchOptions.engineHarness, !launchOptions.mockEngine,
-     ProcessInfo.processInfo.environment["DEW_NO_CEF_PREFAULT"] != "1" {
-    prefaultFileAsync(AppServices.databaseURL(in: launchOptions.dataDirectory).path)
-    let profileDirName = EngineWiring.accountProfile(launchOptions) ?? "Default"
-    prefaultFileAsync(EngineWiring.engineRoot(launchOptions)
-      .appendingPathComponent(profileDirName)
-      .appendingPathComponent("Preferences").path)
-  }
-  // When the main executable links CEF directly (-needed_framework), PartitionAlloc is already the default malloc zone
-  // before main() runs, so LaunchPrefetch can overlap DB open + library read + default browser lookup + AV1 probe +
-  // MaxGlass desktop prefetch with CefInitialize instead of waiting until afterFrameworkLoad. When NewerEngineGuard
-  // applies (production builds), validate/write Engine.json right here first so Dew.sqlite is never migrated before
-  // Engine.json is secured, while still getting full early LaunchPrefetch in shipped builds.
-  var preparedCookieKey: CookieKeyChoice.Decision?
-  var alreadyMarkedEngine = false
   let onboardingState = OnboardingStateStore(userDataDirectory: launchOptions.dataDirectory).load()
   LaunchPrefetch.seedOnboardingState(onboardingState, for: launchOptions.dataDirectory)
   let onboardingCompleted = onboardingState.completed
   let skipDefaultBrowserPrefetch = AppDelegate.isAutomatedRun || DevLaunch.skipsOnboarding() || onboardingCompleted
-  if ownsProfile, !launchOptions.engineHarness, !launchOptions.mockEngine, LaunchPrefetch.isPartitionAllocActive {
-    if NewerEngineGuard.applies(launchOptions) {
-      preparedCookieKey = EngineWiring.prepareCookieKeyAndMark(launchOptions)
-      alreadyMarkedEngine = true
-    }
-    LaunchPrefetch.start(dataDirectory: launchOptions.dataDirectory, skipDefaultBrowser: skipDefaultBrowserPrefetch)
-  }
   // A launch the intro will play in (as `SignInIntro.start` decides it): its glass starts compiling now, while the engine
   // loads (`GlassIntro.compileEarly`).
   let arguments = CommandLine.arguments
@@ -291,24 +243,18 @@ MainActor.assumeIsolated {
       earlyWindowSavedFrame = .some(saved)
     }
   }
-  // While the engine starts (CefInitialize, on this thread): the database's open, the library's rows, the fonts and the
-  // default browser's lookup, on another thread (`LaunchPrefetch`; not with DEW_LAUNCH_SERIAL=1). Started once the
-  // engine's framework is loaded, never before: its load switches the process's malloc zone, and SQLite work running
-  // across that switch can spin forever (LaunchPrefetch's notes).
-  let makeEngine: @MainActor (@escaping @MainActor () -> Void) -> any BrowserEngine = { [launchOptions, ownsProfile, preparedCookieKey, alreadyMarkedEngine, skipDefaultBrowserPrefetch] onFatalFailure in
+  let makeEngine: @MainActor (@escaping @MainActor () -> Void) -> any BrowserEngine = { [launchOptions, ownsProfile, skipDefaultBrowserPrefetch] onFatalFailure in
     if !launchOptions.engineHarness {
       AppDelegate.recordRun(options: launchOptions)
       LaunchMarks.mark("main.runRecorded")
     }
     LaunchMarks.mark("engine.makeStart")
     let engine = EngineWiring.makeEngine(launchOptions,
-                                         preparedCookieKey: preparedCookieKey,
-                                         alreadyMarked: alreadyMarkedEngine,
                                          afterFrameworkLoad: LaunchPrefetch.starter(for: launchOptions, ownsProfile: ownsProfile,
                                                                                     skipDefaultBrowser: skipDefaultBrowserPrefetch),
                                          onFatalFailure: onFatalFailure)
     LaunchMarks.mark("engine.made")
-    return launchOptions.engineHarness ? engine : EngineWiring.withWebKit(engine, options: launchOptions)
+    return engine
   }
   if launchOptions.engineHarness {
     let engine = makeEngine({})
@@ -316,8 +262,6 @@ MainActor.assumeIsolated {
     Harness.hooks?.runEngineHarness(engine: engine, options: launchOptions)
 #endif
   } else if let earlyWindowSavedFrame {
-    // Normal GUI main-window launch: enter `app.run()` immediately BEFORE `dlopen(CEF)` / `CefInitialize()`, so
-    // AppKit connects to WindowServer, receives any `kAEGetURL` Apple event first, and paints the early window in ~100 ms.
     let delegate = AppDelegate(makeEngine: makeEngine, options: launchOptions, accountData: accountData,
                                earlyWindowSavedFrame: earlyWindowSavedFrame)
     app.delegate = delegate

@@ -3,31 +3,23 @@
 
 Run by the "Dew Package" target before the app is signed (project.yml), or by hand:
 
-    scripts/generate-acknowledgements.py --cef ThirdParty/cef/current --packages build/DerivedData/SourcePackages --out X
+    scripts/generate-acknowledgements.py --packages build/DerivedData/SourcePackages --out X
 
 It reads, every build, so nothing here is a hand-kept list of someone else's:
-- Chromium's components from the CEF the build links (`CREDITS.html`, made by Chromium's licenses.py), and CEF's own
-  license (`LICENSE.txt`, not among them);
 - each resolved Swift package (SwiftPM's `workspace-state.json`) and the license file in its checkout;
 - Licenses/convex-mobile-rs.json, the Rust crates in Convex's prebuilt library
   (scripts/generate-convex-rust-licenses.py), which must be for the Convex Swift version resolved, at the commit
   resolved: the version's tag can't have moved since;
 - Licenses/manual.json: code ported into Dew and data files bundled from elsewhere.
 
-It fails rather than ship notices short: a Chromium list under 300 components (a changed format), a package with no
-license file, a Rust list for another Convex version or commit. Writes JSON, raw-deflate compressed (Foundation's `.zlib`):
-sections of entries, each pointing at license texts kept once (492 Chromium components share 273).
 """
 import argparse
-import html
 import json
 import os
-import re
 import sys
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MIN_CHROMIUM = 300
 LICENSE_PREFIXES = ('LICEN', 'COPYING', 'NOTICE', 'COPYRIGHT')
 # What a package's license file says first, for the row's subtitle.
 KNOWN = [('Apache License', 'Apache-2.0'), ('MIT License', 'MIT'), ('Permission is hereby granted, free of charge', 'MIT'),
@@ -52,46 +44,6 @@ class Texts:
 
 def fail(message):
   sys.exit(f'error: Acknowledgements: {message}')
-
-
-def chromium(cef, texts):
-  path = os.path.join(cef, 'CREDITS.html')
-  if not os.path.isfile(path):
-    fail(f'no CREDITS.html in {cef}')
-  with open(path, encoding='utf-8') as f:
-    page = f.read()
-  entries = []
-  for product in re.finditer(r'<div class="product">(.*?)</div>\s*</div>', page, re.S):
-    body = product.group(1)
-    title = re.search(r'<span class="title">(.*?)</span>', body, re.S)
-    homepage = re.search(r'<span class="homepage"><a href="(.*?)"', body, re.S)
-    license = re.search(r'<div class="license">\s*<pre>(.*?)</pre>', body + '</div>', re.S)
-    if not title or not license:
-      continue
-    entry = {'name': html.unescape(title.group(1)).strip(), 'texts': [texts.add(html.unescape(license.group(1)))]}
-    if homepage:
-      entry['homepage'] = html.unescape(homepage.group(1))
-    entries.append(entry)
-  products = page.count('<div class="product">')
-  if len(entries) != products:
-    fail(f'{len(entries)} of the {products} Chromium components in {path} read: has its format changed?')
-  if len(entries) < MIN_CHROMIUM:
-    fail(f'{len(entries)} Chromium components in {path}, expected at least {MIN_CHROMIUM}: has its format changed?')
-  return entries
-
-
-def cef_entry(cef, texts):
-  path = os.path.join(cef, 'LICENSE.txt')
-  if not os.path.isfile(path):
-    fail(f'no LICENSE.txt in {cef}')
-  version = re.search(r'cef_binary_([0-9.]+)', os.path.realpath(cef))
-  with open(path, encoding='utf-8') as f:
-    text = f.read()
-  entry = {'name': 'Chromium Embedded Framework', 'license': 'BSD', 'homepage': 'https://github.com/chromiumembedded/cef',
-           'texts': [texts.add(text)]}
-  if version:
-    entry['version'] = version.group(1)
-  return entry
 
 
 def license_name(text):
@@ -165,7 +117,6 @@ def manual(path, texts):
 
 def main():
   parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-  parser.add_argument('--cef', default=os.path.join(ROOT, 'ThirdParty', 'cef', 'current'))
   parser.add_argument('--packages', required=True, help="SwiftPM's SourcePackages folder for this build")
   parser.add_argument('--licenses', default=os.path.join(ROOT, 'Licenses'))
   parser.add_argument('--out', required=True)
@@ -180,9 +131,6 @@ def main():
   sections = [
     {'id': 'dew', 'title': "Dew's components", 'entries': sorted(own, key=lambda e: e['name'].lower())},
     {'id': 'convex', 'title': "Inside Convex Swift's library", 'entries': convex},
-    {'id': 'cef', 'title': 'Chromium Embedded Framework', 'entries': [cef_entry(args.cef, texts)]},
-    {'id': 'chromium', 'title': 'Chromium', 'entries': chromium(args.cef, texts),
-     'source': 'https://source.chromium.org/chromium'},
   ]
   data = json.dumps({'version': 1, 'sections': sections, 'texts': texts.texts}, ensure_ascii=False,
                     separators=(',', ':')).encode('utf-8')

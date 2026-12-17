@@ -4825,7 +4825,7 @@ public final class TabRuntime {
       }
       // A WebKit page entering another listed service: its sign-in carry-over first, then it loads.
       if webKitRouting.portsFirst(for: request, in: page, browser: browser) { return .handledByApp }
-    } else if browser.pageEngine == .webkit, let page = tab(for: browser) {
+    } else if engine.routing != nil, browser.pageEngine == .webkit, let page = tab(for: browser) {
       // Off, a WebKit page kept for what a reload would lose (`WebKitRouting.settingChanged`): its next page is
       // Chromium's (a link within the same page, `#fragment`, isn't a next page: what's typed stays; a reload, even of
       // an address with a fragment, or a link to its own address without one is).

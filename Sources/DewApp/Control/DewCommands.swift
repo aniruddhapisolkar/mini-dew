@@ -1,6 +1,5 @@
 import AppKit
 import DewCore
-import DewEngine
 
 /// JSON null for a missing value.
 func orNull(_ value: Any?) -> Any { value ?? NSNull() }
@@ -170,7 +169,6 @@ final class DewCommands {
   func handle(_ request: DewRequest) async -> DewResponse {
     // A dew command (`dew open --background`, never through `sendEvent:`): the message pump keeps its 33 ms bound. Not
     // for one that only reads Dew's state (`dew status`): polling it mustn't keep an idle Dew busy.
-    if Self.marksPumpActivity(request.argv) { notePumpActivity() }
     let shell = Shell(cwd: URL(fileURLWithPath: request.cwd, isDirectory: true), environment: request.environment ?? [:])
     return await Self.$shell.withValue(shell) { await handleInShell(request) }
   }
@@ -951,10 +949,7 @@ extension DewCommands {
     let overlays = overlayDescriptions(app)
     lines.append("open over   " + (overlays.isEmpty ? "nothing" : overlays.joined(separator: ", ")))
     lines.append("in front    " + (NSApp.isActive ? "yes" : "no (Dew is in the background)"))
-    let freezes = DewEngineBootstrap.pumpFreezes(app.engine)
-    lines.append("engine      " + Self.pumpFreezeLine(freezes))
-    let mainFreezes = DewEngineBootstrap.mainFreezes(app.engine)
-    lines.append("main thread " + Self.mainFreezeLine(mainFreezes))
+    lines.append("engine      " + app.engine.versionDescription)
     var data: [String: Any] = ["version": AppVersion.display(), "signedIn": signedIn, "requiresSignIn": app.requiresSignIn]
     data["setupShowing"] = app.onboarding != nil
     data["windows"] = open.count
@@ -970,9 +965,6 @@ extension DewCommands {
     data["focusedArea"] = app.focusedArea.rawValue
     data["focusMode"] = app.chrome.focusMode
     data["sidebarShowing"] = app.chrome.leftPanelShowing
-    data["pumpFreezes"] = Self.pumpFreezeData(freezes)
-    data["pumpStats"] = DewEngineBootstrap.pumpStatus(app.engine)
-    data["mainFreezes"] = Self.mainFreezeData(mainFreezes)
     return Output(lines.joined(separator: "\n"), data: data)
   }
 

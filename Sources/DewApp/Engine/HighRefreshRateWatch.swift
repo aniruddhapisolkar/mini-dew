@@ -1,6 +1,5 @@
 import AppKit
 import DewCore
-import DewEngine
 import IOKit.ps
 
 /// Settings › Advanced "High refresh rate" while Dew runs (`HighRefreshRate`): keeps pages at the display's rate or at
@@ -83,8 +82,6 @@ final class HighRefreshRateWatch {
   @discardableResult
   private func apply() -> Bool {
     let fullRate = mode.pagesAtFullRate(onBattery: onBattery)
-    guard DewEngineBootstrap.mainFrameRateIsLive else { return fullRate == pagesAtFullRate }
-    pagesAtFullRate = fullRate
-    return DewEngineBootstrap.setMainFrameFullRate(fullRate)
+    return fullRate == pagesAtFullRate
   }
 }

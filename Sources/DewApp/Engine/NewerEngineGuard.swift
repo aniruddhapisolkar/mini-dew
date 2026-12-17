@@ -1,23 +1,6 @@
 import AppKit
 import DewCore
-import DewEngine
 
-/// Keeps an older Dew from opening data a newer Dew's engine has upgraded (`EngineDataMarker`): an old build reopened
-/// from an old disk image or a copy in Downloads after an engine update, or a re-shipped older engine. And data a newer
-/// Dew moved to a newer data format of its own (`DataFormat`, `DataFormatMarker` in `Accounts/`): checked in the same
-/// step, shown in the same alert, with "Open Dew <version>" when the copy that moved it is still on this Mac.
-///
-/// Right after the profile lock is taken (`main`), before the run record, the accounts' folders or the engine touch the
-/// data root, the marker there is compared with this build's Chromium; a newer one
-/// shows "Your data needs a newer version of Dew" with Update Dew (Sparkle's own update window, published builds only)
-/// or Quit, and Dew quits without starting the engine. Just before the engine starts (`markBeforeStart`, the statement
-/// before `DewEngineBootstrap.start`) the marker is raised to this build's Chromium and kept, whatever the start does:
-/// a crash or a hang inside CefInitialize still leaves it. A raising write that fails stops the start.
-///
-/// Only someone's own Dew (`EngineDataMarker.guardApplies`): unattended runs and copies with another bundle id (dev
-/// copies, the update gate's) neither check nor write. Their data folders are their own, an alert must never hold an
-/// unattended run, and an agent may open one folder with builds on different engines. `--engine-data-guard` turns it on
-/// in a dev copy, to try it by hand.
 @MainActor
 enum NewerEngineGuard {
   /// The launch flag that turns the guard on in a dev copy or test run.
@@ -31,8 +14,6 @@ enum NewerEngineGuard {
       forced: options.passthroughSwitches[forceSwitch] != nil)
   }
 
-  /// What the two markers in the data root say about this build: the engine's (`EngineDataMarker`) and Dew's own data
-  /// format's (`DataFormatMarker`, `DataFormat`).
   struct Refusal {
     /// The data's Chromium major, when it's newer than this build's.
     var engine: (dataMajor: Int, engineMajor: Int)?
@@ -41,15 +22,10 @@ enum NewerEngineGuard {
     var refuses: Bool { engine != nil || format != nil }
   }
 
-  /// Reads both markers (and loads the framework, for its Chromium major). Nothing is written.
   static func refusal(_ options: LaunchOptions) -> Refusal {
     guard applies(options) else { return Refusal() }
     let root = options.resolvedUserDataDirectory
     var refusal = Refusal()
-    let engineMajor = DewEngineBootstrap.chromiumMajorVersion
-    if case let .refuse(dataMajor, _) = EngineDataMarker.decide(markerData: EngineDataMarker.read(in: root), engineMajor: engineMajor) {
-      refusal.engine = (dataMajor, engineMajor)
-    }
     if case let .refuse(marker) = DataFormatMarker.decide(markerData: DataFormatMarker.read(dataRoot: root), current: DataFormat.current) {
       refusal.format = marker
     }
@@ -91,54 +67,6 @@ enum NewerEngineGuard {
     NSLog("Dew: couldn't raise %@ to data format %ld (%@): not opening the data", DataFormatMarker.fileName,
           DataFormat.current, reason)
     failedToMark(reason, options: options, file: DataFormatMarker.fileName)
-  }
-
-  /// Which key this launch's cookies use (`CookieKeyChoice`), from the marker as the last Dew left it and the cookie
-  /// databases in `engineRoot`: before `markBeforeStart` raises the marker, and before Chromium opens any of them.
-  /// Every launch of the real app's identity chooses, unattended ones too (an agent's `--skip-onboarding` launch on the
-  /// person's data would otherwise delete v10 cookies and write v11 with no marker); only launches the guard covers
-  /// record the choice (`markBeforeStart`). Dev copies (another bundle id, their own data and the mock keychain) keep
-  /// Chromium's default: nil. An engine before 158 has no such feature: nil.
-  /// The framework is loaded first (its version), as `checkBeforeStart` does, so the scan's SQLite work never runs
-  /// across its load (`LaunchPrefetch`).
-  static func cookieKey(_ options: LaunchOptions, engineRoot: URL) -> CookieKeyChoice.Decision? {
-    guard applies(options) || LaunchOptions.isProductionIdentity else { return nil }
-    guard DewEngineBootstrap.chromiumMajorVersion >= CookieKeyChoice.firstProtectedMajor else { return nil }
-    let dataRoot = options.resolvedUserDataDirectory.standardizedFileURL.path
-    let rootPath = engineRoot.standardizedFileURL.path
-    // The engine root as the marker names it: relative to the data root (`Accounts/Chromium`), else its whole path.
-    let rootName = rootPath.hasPrefix(dataRoot + "/") ? String(rootPath.dropFirst(dataRoot.count + 1)) : rootPath
-    return CookieKeyChoice.decide(markerData: EngineDataMarker.read(in: options.resolvedUserDataDirectory),
-                                  engineRoot: rootName) {
-      // Ensure CEF (and PartitionAlloc as default malloc zone) is loaded before opening Chromium SQLite DBs.
-      _ = DewEngineBootstrap.chromiumVersion
-      return CookieKeyChoice.scan(engineRoot: engineRoot)
-    }
-  }
-
-  /// Just before `DewEngineBootstrap.start` (`EngineWiring`), so the marker means "CefInitialize was called on this
-  /// data": raises it to this build's Chromium (never lowers it; major 0, a framework that didn't load, writes nothing),
-  /// with this launch's cookie key and the engine root it was chosen for (`cookieKey`'s `record` and `root`; nil keeps
-  /// the file's).
-  /// When that write fails, or the file is there but can't be read, the engine doesn't start, or it could upgrade the
-  /// data with no marker saying so: Dew says so and quits (never returns then).
-  static func markBeforeStart(_ options: LaunchOptions, cookieKey: String?, cookieKeyRoot: String?,
-                              onFatalFailure: (@MainActor () -> Void)? = nil) {
-    guard applies(options) else { return }
-    let root = options.resolvedUserDataDirectory
-    let major = DewEngineBootstrap.chromiumMajorVersion
-    let version = DewEngineBootstrap.chromiumVersion
-    let marker = EngineDataMarker(chromiumMajor: major,
-                                  chromiumVersion: version.isEmpty ? nil : version,
-                                  appBuild: AppVersion.isPublished() ? AppVersion.build() : nil,
-                                  cookieKey: cookieKey,
-                                  cookieKeyRoot: cookieKey == nil ? nil : cookieKeyRoot)
-    guard case let .failed(reason) = marker.markBeforeStart(in: root) else { return }
-    onFatalFailure?()
-    NSLog("Dew: couldn't raise %@ in %@ to Chromium %ld (%@): not starting the engine. The way out: free space, or "
-            + "make the folder and the file readable and writable, then open Dew again",
-          EngineDataMarker.fileName, root.path, major, reason)
-    failedToMark(reason, options: options, file: EngineDataMarker.fileName)
   }
 
   /// A marker couldn't be written or read: says so and quits (`EX_SOFTWARE`, as a failed engine start).

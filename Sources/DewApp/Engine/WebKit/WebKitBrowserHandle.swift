@@ -10,7 +10,7 @@ import WebKit
 /// (`WebKitFocusScript`), its keyboard focus (the web view becoming first responder) and its links clicked with ⌘, ⇧ or
 /// the middle button (`OpenDisposition.forLinkClick`: WebKit asks them as navigations of the page, Chromium opens them
 /// itself). Downloads save as Chromium's (`WebKitDownloadPolicy`, `WebKitDownload`). A site's notifications go through
-/// Dew (`WebKitNotifications`). DevTools, view source and printing
+/// Dew (`WebKitNotifications`). DevTools and view source
 /// do nothing, and the page can't be freed in place: `capabilities` says so. No snapshot is taken while it shows
 /// protected video. The web view stays transparent until its first document has drawn (`painted`), so the page's color
 /// shows until then, never a white frame (transparent, not hidden: WebKit runs no animation frames for a hidden view,
@@ -402,7 +402,11 @@ final class WebKitBrowserHandle: NSObject, BrowserHandle {
   }
 
   func showDevTools() {}
-  func printPage() {}
+  func printPage() {
+    guard let window = webView.window else { return }
+    let operation = webView.printOperation(with: NSPrintInfo.shared)
+    operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+  }
   func viewSource() {}
 
   /// Nil while the page shows protected video (a capture would make it blink on screen).

@@ -1,6 +1,5 @@
 import AppKit
 import DewCore
-import DewEngine
 import QuartzCore
 
 // The page cards' AppKit and Core Animation views (the cards themselves are PageCard): the engine page's clip
@@ -536,7 +535,7 @@ final class BrowserContainerView: NSView, BrowserPaneSizing, PreFirstLoadCoverHi
   static let dividerFallbackSettleInterval: TimeInterval = 0.05
   /// Maximum clipped overhang (points) while shrinking during a divider drag before forcing an exact fit, so
   /// right-aligned page controls stay visible and release never snaps by a large jump.
-  static let dividerMaxOverhang = DewDividerMaxOverhang
+  static let dividerMaxOverhang: CGFloat = 10
   /// Page currently registered for frame-synchronized divider resizing (`DewBrowser.setDividerResizeActive`).
   private weak var dividerResizePage: NSView?
   private var dividerResizeManaged = false
@@ -696,10 +695,6 @@ final class BrowserContainerView: NSView, BrowserPaneSizing, PreFirstLoadCoverHi
   private func endDividerResize(place: Bool = true) {
     if let active = dividerResizePage {
       dividerResizePage = nil
-      if dividerResizeManaged {
-        dividerResizeManaged = false
-        _ = DewBrowser.setDividerResize(false, for: active, onReady: nil)
-      }
     } else {
       dividerResizeManaged = false
     }
@@ -801,9 +796,6 @@ final class BrowserContainerView: NSView, BrowserPaneSizing, PreFirstLoadCoverHi
       if dividerResizePage !== page {
         endDividerResize(place: false)
         dividerResizePage = page
-        dividerResizeManaged = DewBrowser.setDividerResize(true, for: page) { [weak self] in
-          MainActor.assumeIsolated { self?.placePage() }
-        }
       }
       let held = heldSize ?? current
       if fit.width > held.width || fit.height > held.height {
@@ -814,9 +806,7 @@ final class BrowserContainerView: NSView, BrowserPaneSizing, PreFirstLoadCoverHi
         // Shrinking: clip the wider page while Chromium finishes the in-flight frame, then refit exact when ready
         // (or immediately if the clip would exceed `dividerMaxOverhang` so trailing controls never disappear).
         let overhangExceeded = held.width - fit.width >= Self.dividerMaxOverhang || held.height - fit.height >= Self.dividerMaxOverhang
-        let ready = overhangExceeded || (dividerResizeManaged
-          ? DewBrowser.canApplyDividerResize(for: page, size: fit)
-          : ProcessInfo.processInfo.systemUptime - lastResize >= Self.dividerFallbackResizeInterval)
+        let ready = overhangExceeded || ProcessInfo.processInfo.systemUptime - lastResize >= Self.dividerFallbackResizeInterval
         size = ready ? fit : held
       } else {
         size = held

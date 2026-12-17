@@ -3,7 +3,6 @@ import CryptoKit
 import os
 import QuartzCore
 import DewCore
-import DewEngine
 
 /// Builds the shared `AppServices` with the engine it is given (CEF or mock), restores the
 /// session and the browser windows, owns the menu bar and default-browser URL handling.
@@ -727,11 +726,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       if firstLaunch, !LaunchAfterShow.sameTurn {
         later.beforeSteps = { [weak self] in
           self?.menuBar?.install()
-          EngineWiring.startDeferredNativeMessagingHosts()
+
         }
       } else {
         menuBar?.install()
-        EngineWiring.startDeferredNativeMessagingHosts()
+
       }
       var commandsInstalled = false
       let installCommandsOnce: @MainActor () -> Void = { [weak commands] in
@@ -2524,7 +2523,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func open(_ url: URL) {
     LaunchMarks.mark("link.received")  // the release preflight's cold link (launch 4) checks the app got it
     // A link from another app (an Apple Event, never through `sendEvent:`): the message pump keeps its 33 ms bound.
-    notePumpActivity()
     NotificationCenter.default.post(name: ExitKeyKeeper.windowChosen, object: nil)  // a link from another app chose a window
     if let gate = restoredTabGate {
       gate.resumeNow(fromInput: true)

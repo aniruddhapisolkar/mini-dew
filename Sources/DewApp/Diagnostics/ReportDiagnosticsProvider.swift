@@ -1,6 +1,5 @@
 import AppKit
 import DewCore
-import DewEngine
 import MetricKit
 import OSLog
 
@@ -19,21 +18,6 @@ final class ReportDiagnosticsProvider: ReportDiagnosticsSource {
     metricKitFolder = services.dataDirectory.appendingPathComponent("Diagnostics/MetricKit", isDirectory: true)
     if FlightRecorder.isEnabled {
       MetricKitWatch.shared.start(folder: metricKitFolder)
-      Self.keepFreezes(in: services)
-    }
-  }
-
-  /// The engine's main-thread freezes (on its recorder's thread, once each has ended): kept with the flight recorder's
-  /// samples, and a line in the journal. Made with each account's data, so the open account's recorder takes them; one
-  /// whose data is closing (`stopped`) takes none.
-  private static func keepFreezes(in services: AppServices) {
-    DewEngineBootstrap.onMainFreeze { [weak services] record in
-      guard let freeze = MainFreeze(engineRecord: record) else { return }
-      Task { @MainActor [weak services] in
-        guard let recorder = services?.flightRecorder, !recorder.stopped else { return }
-        recorder.add(freeze)
-        recorder.journal.note(.freeze, note: freeze.lengthNote, at: freeze.time)
-      }
     }
   }
 
@@ -51,8 +35,7 @@ final class ReportDiagnosticsProvider: ReportDiagnosticsSource {
   }
 
   func freezeTotals() -> MainFreezeTotals? {
-    guard FlightRecorder.isEnabled, let engine = services?.engine else { return nil }
-    return MainFreezeTotals(engineStats: DewEngineBootstrap.mainFreezes(engine))
+    nil
   }
 
   /// The log since `since`, and never from before this account's data opened in this process (another account's may
@@ -125,11 +108,7 @@ final class ReportDiagnosticsProvider: ReportDiagnosticsSource {
   /// The engine root is the process's, every account's: only dumps written while this account's data was open (this
   /// run, or an earlier one: `FlightRecorder.wasOpen`), so one account's sheet never offers another's.
   func helperCrashDumps(since: Date) -> [URL] {
-    guard let services, let root = DewEngineBootstrap.engineRoot(services.engine) else { return [] }
-    let recorder = services.flightRecorder
-    return LocalReportFiles.list(in: ["pending", "completed", "new"].map { root.appendingPathComponent($0, isDirectory: true) },
-                                 extensions: ["dmp"], since: since, limit: 50)
-      .filter { LocalReportFiles.modified($0).map(recorder.wasOpen(at:)) ?? false }
+    []
   }
 
   func metricKitPayloads(since: Date) -> [URL] {

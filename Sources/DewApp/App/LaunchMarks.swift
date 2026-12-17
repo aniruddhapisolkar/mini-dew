@@ -1,7 +1,6 @@
 import AppKit
 import Darwin
 import DewCore
-import DewEngine
 import Foundation
 import QuartzCore
 import os
@@ -82,8 +81,7 @@ enum LaunchMarks {
   /// request contexts since the process started.
   @MainActor static func stepTotals(_ label: String) {
     guard isOn else { return }
-    let e = DewEngineBootstrap.launchStats()
-    func n(_ k: String) -> Double { (e[k] as? NSNumber)?.doubleValue ?? -1 }
+    func n(_ key: String) -> Double { -1 }
     write(LaunchMarkLines.totals(label, atMs: sinceStart, rootLayouts: SidebarCellCounters.rootLayouts,
                                  rootLayoutMs: SidebarCellCounters.rootLayoutMs, pumpTurns: n("pumpTurns"), pumpMs: n("pumpMs"),
                                  pumpMaxMs: n("pumpMaxMs"), contexts: n("contexts"), contextsMs: n("contextsMs")))

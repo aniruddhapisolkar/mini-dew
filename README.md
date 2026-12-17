@@ -1,29 +1,21 @@
 # mini-dew
 
-An unofficial source fork of [Dew at febbe12](https://github.com/computer-agent-labs/dew/tree/febbe128b2bed9d199215452b5aeb7571b86fcbc), a macOS browser with workspaces, split pages and a CLI for agents. Computer Agent Labs does not maintain or support this fork.
+Experimental macOS WebKit fork of [Dew](https://github.com/computer-agent-labs/dew/tree/febbe128b2bed9d199215452b5aeb7571b86fcbc). The original AppKit interface now uses the system WebKit engine for every page. Computer Agent Labs does not maintain or support this fork.
 
-The default checkout contains the browser, helpers, CLI, runtime resources and build tools. It uses the same pinned Chromium engine, Swift packages and Release optimizations as upstream. The smaller checkout saves source storage. The engine download and installed browser still account for most of the disk space.
+## Build
 
-## Build for local use
+Use Xcode 27, XcodeGen 2.46 or newer and Python 3 on Apple silicon. Run `make` for a Release build. Homebrew installs XcodeGen if missing. If switching from the [previous Chromium build](https://github.com/aniruddhapisolkar/mini-dew/tree/93eff37a4ed58011ddd1664a716a7a159077ed1c), run `make clean` first to clear previously embedded frameworks.
 
-Use Apple silicon, Xcode 27, Homebrew and Python 3. Run `make` to install missing build tools, fetch and verify the engine, and build `build/DerivedData/Build/Products/Release/Dew.app`. Run `make build` for subsequent builds. For Intel or universal builds use `make ARCH=x86_64` or `make ARCH=universal`.
+Open `build/DerivedData/Build/Products/Release/Dew.app`. This development build uses its own bundle ID and profile. It has no hosted backend, uses the development credential stores (including in-memory passwords), and does not update automatically.
 
-**Release shares the upstream bundle ID and can open an existing Dew profile.** For a separate development identity, set `DEW_BUNDLE_ID = local.minidev.browser` in the ignored file `Config/identity.local.xcconfig` before building. As upstream documents in Config/App.xcconfig, a custom identity changes credential storage and disables updates. The public source has no hosted account backend configured.
+## Extensions
 
-## Development and verification
+On macOS 15.4 or newer, open Extensions, choose **+ → Load unpacked**, and select a trusted folder containing manifest.json. Review the requested access before loading. Reload the page to run content scripts. Extensions last for the current session in the shared profile. Private and isolated profiles do not load them.
 
-Tests, the E2E harness, performance tools, engine patch sources and developer documentation live in the pinned upstream snapshot. To test this checkout's production sources with that harness, run these commands from the repository root after calling `make`. They create a separate temporary tree and reuse the local engine.
+This is experimental WebExtension support. Start with simple content scripts. Chrome Web Store installation, automatic updates, toolbar popups, native messaging and full Chrome API compatibility are unavailable. Some existing interface controls still refer to Chromium features.
 
-```sh
-checks=$(mktemp -d) &&
-git clone --revision=febbe128b2bed9d199215452b5aeb7571b86fcbc --depth 1 https://github.com/computer-agent-labs/dew.git "$checks" &&
-rsync -a --delete --exclude='/DewApp/Testing/' Sources/ "$checks/Sources/" &&
-ln -s "$PWD/ThirdParty" "$checks/ThirdParty" &&
-make -C "$checks" test UNIT_ALL=1
-```
+## Limitations
 
-This uses Git 2.49 or later and upstream's test project. Run `make build` in this checkout to check the reduced project itself. See [upstream build and performance instructions](https://github.com/computer-agent-labs/dew/blob/febbe128b2bed9d199215452b5aeb7571b86fcbc/HACKING.md) for more.
+Chromium DevTools, view source, WebMCP and commands that require the DevTools protocol are unavailable. Website behavior, imports, media, permissions and automation can differ from the Chromium build. Use a separate test profile for evaluation.
 
-## Distribution
-
-This source retains upstream branding for local use. Before distributing a product, review [TRADEMARKS.md](TRADEMARKS.md) and change the name, icons, bundle ID, update feed and server. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [third-party notices](Licenses/).
+The original project uses the [MPL 2.0](LICENSE). See [NOTICE](NOTICE), [third-party notices](Licenses/) and [branding requirements](TRADEMARKS.md) before distribution.

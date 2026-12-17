@@ -7,14 +7,17 @@ import WebKit
 /// (FairPlay). Made by `RoutingEngine` on the first WebKit page, never at launch. Each profile has its own store:
 /// `WKWebsiteDataStore(forIdentifier:)` with an id fixed per account and profile (shared, a workspace's isolated one),
 /// a private page's context `.nonPersistent()`, shared with the pages it opens and emptied when its last page closes.
-/// Extensions and DevTools are Chromium's only: a WebKit page has none (`PageCapabilities.none`). Its site prompts
+/// Site prompts
 /// (location, camera, microphone, screen sharing) answer from Chromium's site settings and keep their answers there
 /// (`siteDecisions`), so both engines' pages share them; a private page's are kept here.
 /// A site's notifications (`WebKitNotifications`) answer from and keep to the same site settings (`siteDecisions`).
 @MainActor
 final class WebKitBrowserEngine: BrowserEngine {
   weak var delegate: (any BrowserEngineDelegate)?
-  let extensions: any ExtensionsController = WebKitNoExtensions()
+  let extensions: any ExtensionsController = {
+    if #available(macOS 15.4, *) { return SessionExtensions() }
+    return WebKitNoExtensions()
+  }()
   var versionDescription: String { "WebKit (system, Safari \(SafariShapedUserAgent.installedSafariVersion() ?? "?"))" }
 
   /// The open account's folder name: its stores are its own (`openProfiles(ofAccount:)`).
@@ -148,6 +151,9 @@ final class WebKitBrowserEngine: BrowserEngine {
     let configuration = WKWebViewConfiguration()
     configuration.processPool = processPool(for: config.profile)
     configuration.websiteDataStore = store(for: config.profile)
+    if #available(macOS 15.4, *), case .shared = config.profile {
+      configuration.webExtensionController = (extensions as? SessionExtensions)?.controller
+    }
     return makePage(configuration: configuration, config: config)
   }
 
@@ -410,6 +416,7 @@ final class WebKitBrowserEngine: BrowserEngine {
     cancelDownloads()
     forgetAutomaticDownloads(of: nil)
     for page in livePages { page.close(force: true) }
+    if #available(macOS 15.4, *) { (extensions as? SessionExtensions)?.reset() }
     WebKitNotifications.shared.accountClosed()
     privateStores.removeAll()
     stores.removeAll()
@@ -422,11 +429,11 @@ final class WebKitBrowserEngine: BrowserEngine {
   }
 }
 
-/// A WebKit page has no extensions (they're Chromium's).
+/// Fallback for macOS versions without WKWebExtension.
 @MainActor
-final class WebKitNoExtensions: ExtensionsController {
-  struct Unsupported: Error, CustomStringConvertible { var description: String { "WebKit pages have no extensions" } }
-  var installed: [ExtensionInfo] { [] }
+class WebKitNoExtensions: ExtensionsController {
+  struct Unsupported: Error, CustomStringConvertible { var description: String { "This extension feature is unavailable in WebKit" } }
+  var installed: [ExtensionInfo] = []
   var onChange: (@MainActor () -> Void)?
   var onInstallRequest: (@MainActor (any ExtensionInstallRequest) -> Void)?
   var webStoreURL: URL { URL(string: "https://chromewebstore.google.com/")! }
@@ -438,5 +445,63 @@ final class WebKitNoExtensions: ExtensionsController {
   func actionState(_ id: String, for tab: any BrowserHandle) -> ExtensionActionState? { nil }
   func openAction(_ id: String, for tab: any BrowserHandle, presentation: ExtensionPopupPresentation) async throws -> (any BrowserHandle)? {
     throw Unsupported()
+  }
+}
+
+@available(macOS 15.4, *)
+@MainActor
+final class SessionExtensions: WebKitNoExtensions {
+  private(set) var controller = WKWebExtensionController(configuration: .nonPersistent())
+  private var contexts: [String: WKWebExtensionContext] = [:]
+
+  func reset() {
+    controller = WKWebExtensionController(configuration: .nonPersistent())
+    contexts.removeAll()
+    installed.removeAll()
+    onChange?()
+  }
+
+  override func loadUnpacked(at url: URL) async throws -> String {
+    let session = controller
+    let ext = try await WKWebExtension(resourceBaseURL: url)
+    let name = ext.displayName ?? url.lastPathComponent
+    let patterns = ext.allRequestedMatchPatterns
+    let sites = patterns.map(\.string).sorted()
+    let permissions = ext.requestedPermissions.map(\.rawValue).sorted()
+    guard controller === session else { throw CancellationError() }
+    let alert = NSAlert()
+    alert.messageText = "Load \(name) for this session?"
+    alert.informativeText = (["Only load folders you trust. The extension may read and change data on the listed sites in the shared profile.", url.path] + sites + permissions).joined(separator: "\n")
+    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: "Load")
+    guard alert.runModal() == .alertSecondButtonReturn, controller === session else { throw CancellationError() }
+    let context = WKWebExtensionContext(for: ext)
+    for site in patterns { context.setPermissionStatus(.grantedExplicitly, for: site) }
+    for permission in ext.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
+    try controller.load(context)
+    let id = UUID().uuidString
+    contexts[id] = context
+    installed.append(ExtensionInfo(id: id, name: name, version: ext.version ?? "", description: ext.displayDescription ?? "",
+      isEnabled: true, iconPNG: nil, hasPopup: false, optionsURL: nil, homepageURL: nil, isUnpacked: true,
+      permissions: permissions + sites, apiPermissions: permissions, hostPermissions: sites))
+    onChange?()
+    return id
+  }
+
+  override func setEnabled(_ id: String, enabled: Bool) async throws {
+    guard let context = contexts[id], let index = installed.firstIndex(where: { $0.id == id }) else { throw Unsupported() }
+    guard installed[index].isEnabled != enabled else { return }
+    if enabled { try controller.load(context) } else { try controller.unload(context) }
+    installed[index].isEnabled = enabled
+    onChange?()
+  }
+
+  override func uninstall(_ id: String) async throws {
+    if installed.contains(where: { $0.id == id && $0.isEnabled }), let context = contexts[id] {
+      try controller.unload(context)
+    }
+    contexts[id] = nil
+    installed.removeAll { $0.id == id }
+    onChange?()
   }
 }
