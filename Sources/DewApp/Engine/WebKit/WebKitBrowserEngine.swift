@@ -74,6 +74,7 @@ final class WebKitBrowserEngine: BrowserEngine {
       self?.siteDecisions.set(.notifications, origin: origin, value: value, profile: profile)
     }
     notifications.poster.mayAskMacOS = mayAskMacOSForNotifications
+    startExtensions()
     macAppearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] _, _ in
       Task { @MainActor [weak self] in
         guard let self, self.colorScheme == .system else { return }
@@ -422,7 +423,17 @@ final class WebKitBrowserEngine: BrowserEngine {
     stores.removeAll()
   }
 
-  func openProfiles(ofAccount account: String) { self.account = account }
+  func openProfiles(ofAccount account: String) {
+    self.account = account
+    startExtensions()
+  }
+
+  private func startExtensions() {
+    if #available(macOS 15.4, *), let id = storeIdentifier(for: .shared) {
+      let root = URL(fileURLWithPath: dataRoot).appendingPathComponent("WebExtensions").appendingPathComponent(id.uuidString)
+      (extensions as? SessionExtensions)?.start(root: root, profile: id)
+    }
+  }
 
   func shutdown() async {
     for page in livePages { page.close(force: true) }
@@ -454,7 +465,39 @@ final class SessionExtensions: WebKitNoExtensions {
   private(set) var controller = WKWebExtensionController(configuration: .nonPersistent())
   private var contexts: [String: WKWebExtensionContext] = [:]
 
+  private var root: URL?
+  private var restoration: Task<Void, Never>?
+
+  func start(root: URL, profile: UUID) {
+    guard self.root != root else { return }
+    reset()
+    self.root = root
+    let config = WKWebExtensionController.Configuration(identifier: profile)
+    config.defaultWebsiteDataStore = WKWebsiteDataStore(forIdentifier: profile)
+    controller = WKWebExtensionController(configuration: config)
+    restoration = Task { [weak self] in
+      let files = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+      for file in files where file.pathExtension == "zip" {
+        guard !Task.isCancelled, let self else { return }
+        let id = file.deletingPathExtension().lastPathComponent
+        do {
+          guard try Self.digest(file) == id else { throw Unsupported() }
+          let ext = try await WKWebExtension(resourceBaseURL: file)
+          guard !Task.isCancelled, self.root == root else { return }
+          try register(ext, id: id, enabled: !FileManager.default.fileExists(atPath: file.appendingPathExtension("off").path))
+        } catch { NSLog("Extension restore failed: %@", error.localizedDescription) }
+      }
+    }
+  }
+
+  nonisolated private static func digest(_ url: URL) throws -> String {
+    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+    return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+  }
+
   func reset() {
+    restoration?.cancel()
+    root = nil
     controller = WKWebExtensionController(configuration: .nonPersistent())
     contexts.removeAll()
     installed.removeAll()
@@ -463,35 +506,80 @@ final class SessionExtensions: WebKitNoExtensions {
 
   override func loadUnpacked(at url: URL) async throws -> String {
     let session = controller
-    let ext = try await WKWebExtension(resourceBaseURL: url)
-    let name = ext.displayName ?? url.lastPathComponent
-    let patterns = ext.allRequestedMatchPatterns
-    let sites = patterns.map(\.string).sorted()
-    let permissions = ext.requestedPermissions.map(\.rawValue).sorted()
+    await restoration?.value
+    guard let root, controller === session else { throw CancellationError() }
+    let fm = FileManager.default
+    try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    let copy = root.appendingPathComponent(UUID().uuidString + ".pending.zip")
+    defer { try? fm.removeItem(at: copy) }
+    let id = try await Task.detached {
+      if try url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        zip.arguments = ["-c", "-k", "--norsrc", url.path, copy.path]
+        try zip.run()
+        zip.waitUntilExit()
+        guard zip.terminationStatus == 0 else { throw Unsupported() }
+      } else {
+        guard url.pathExtension.lowercased() == "zip" else { throw Unsupported() }
+        try Data(contentsOf: url).write(to: copy, options: .withoutOverwriting)
+      }
+      return try Self.digest(copy)
+    }.value
+    guard controller === session else { throw CancellationError() }
+    if contexts[id] != nil { return id }
+    let ext = try await WKWebExtension(resourceBaseURL: copy)
     guard controller === session else { throw CancellationError() }
     let alert = NSAlert()
-    alert.messageText = "Load \(name) for this session?"
-    alert.informativeText = (["Only load folders you trust. The extension may read and change data on the listed sites in the shared profile.", url.path] + sites + permissions).joined(separator: "\n")
+    alert.messageText = "Install \(ext.displayName ?? url.lastPathComponent)?"
+    let sites = ext.allRequestedMatchPatterns.subtracting(ext.optionalPermissionMatchPatterns).map(\.string).sorted()
+    let permissions = ext.requestedPermissions.map(\.rawValue).sorted()
+    alert.informativeText = (["Only install extensions you trust. This extension can read and change data on the listed sites in the shared profile. Reload open pages after installation.", url.path] + sites + permissions).joined(separator: "\n")
     alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Load")
+    alert.addButton(withTitle: "Install")
     guard alert.runModal() == .alertSecondButtonReturn, controller === session else { throw CancellationError() }
+    let file = root.appendingPathComponent(id + ".zip")
+    try fm.moveItem(at: copy, to: file)
+    do {
+      try register(ext, id: id, enabled: true)
+    } catch {
+      try? fm.removeItem(at: file)
+      throw error
+    }
+    return id
+  }
+
+  private func register(_ ext: WKWebExtension, id: String, enabled: Bool) throws {
+    let name = ext.displayName ?? "Web extension"
+    let patterns = ext.allRequestedMatchPatterns.subtracting(ext.optionalPermissionMatchPatterns)
+    let sites = patterns.map(\.string).sorted()
+    let permissions = ext.requestedPermissions.map(\.rawValue).sorted()
     let context = WKWebExtensionContext(for: ext)
     for site in patterns { context.setPermissionStatus(.grantedExplicitly, for: site) }
     for permission in ext.requestedPermissions { context.setPermissionStatus(.grantedExplicitly, for: permission) }
-    try controller.load(context)
-    let id = UUID().uuidString
+    context.uniqueIdentifier = id
+    if enabled { try controller.load(context) }
     contexts[id] = context
     installed.append(ExtensionInfo(id: id, name: name, version: ext.version ?? "", description: ext.displayDescription ?? "",
-      isEnabled: true, iconPNG: nil, hasPopup: false, optionsURL: nil, homepageURL: nil, isUnpacked: true,
+      isEnabled: enabled, iconPNG: nil, hasPopup: false, optionsURL: nil, homepageURL: nil, isUnpacked: true,
       permissions: permissions + sites, apiPermissions: permissions, hostPermissions: sites))
     onChange?()
-    return id
   }
 
   override func setEnabled(_ id: String, enabled: Bool) async throws {
     guard let context = contexts[id], let index = installed.firstIndex(where: { $0.id == id }) else { throw Unsupported() }
     guard installed[index].isEnabled != enabled else { return }
-    if enabled { try controller.load(context) } else { try controller.unload(context) }
+    guard let root else { throw Unsupported() }
+    let marker = root.appendingPathComponent(id + ".zip.off")
+    if enabled {
+      try controller.load(context)
+      do { try FileManager.default.removeItem(at: marker) }
+      catch { try? controller.unload(context); throw error }
+    } else {
+      try Data().write(to: marker)
+      do { try controller.unload(context) }
+      catch { try? FileManager.default.removeItem(at: marker); throw error }
+    }
     installed[index].isEnabled = enabled
     onChange?()
   }
@@ -500,6 +588,10 @@ final class SessionExtensions: WebKitNoExtensions {
     if installed.contains(where: { $0.id == id && $0.isEnabled }), let context = contexts[id] {
       try controller.unload(context)
     }
+    guard let root, contexts[id] != nil else { throw Unsupported() }
+    let file = root.appendingPathComponent(id + ".zip")
+    try FileManager.default.removeItem(at: file)
+    try? FileManager.default.removeItem(at: file.appendingPathExtension("off"))
     contexts[id] = nil
     installed.removeAll { $0.id == id }
     onChange?()

@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Observation
 import os
@@ -1012,10 +1013,11 @@ final class ExtensionsSystem {
 
   func loadUnpacked() {
     let panel = NSOpenPanel()
-    panel.title = "Load an unpacked extension"
-    panel.message = "Choose the folder with the extension's manifest.json."
-    panel.prompt = "Load"
-    panel.canChooseFiles = false
+    panel.title = "Install a WebKit-compatible extension"
+    panel.message = "Choose a ZIP or folder with manifest.json at the top level."
+    panel.prompt = "Install"
+    panel.canChooseFiles = true
+    panel.allowedContentTypes = [.zip, .folder]
     panel.canChooseDirectories = true
     panel.allowsMultipleSelection = false
     guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -1030,6 +1032,8 @@ final class ExtensionsSystem {
       model.reloadInstalled()
       model.newlyInstalledID = id
       installedDidChange()
+    } catch is CancellationError {
+      return
     } catch is ThemeNotSupportedError {
       presentThemeNotSupported()
     } catch {

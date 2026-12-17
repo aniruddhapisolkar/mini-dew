@@ -323,7 +323,7 @@ final class ExtensionsManager: NSView {
       [
         .button("Chrome Web Store", systemImage: "bag.fill") { [weak self] in self?.webStore?() },
         .divider,
-        .button("Load unpacked", systemImage: "folder.fill") { [weak self] in self?.loadUnpacked?() },
+        .button("Install from ZIP or folder", systemImage: "folder.fill") { [weak self] in self?.loadUnpacked?() },
       ]
     }
 
@@ -559,14 +559,14 @@ final class ExtensionsManager: NSView {
 
     init(app: AppState, system: ExtensionsSystem) {
       self.app = app
-      webStore = ExtensionNavButton(app: app, title: "Chrome Web Store", icon: "bag.fill", style: .plainFilled(.information), bloated: true)
+      webStore = ExtensionNavButton(app: app, title: "Install extension", icon: "folder.fill", style: .plainFilled(.information), bloated: true)
       unpacked = system.unpackedRecord.entries.isEmpty ? nil : UnpackedRow(app: app, system: system)
       super.init(frame: .zero)
       unpacked?.pointerCrossed = { [weak self] in self?.pointerCrossed?() }
       wantsLayer = true
       piece.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
       layer?.addSublayer(piece)
-      webStore.action = { [weak system] in system?.openWebStore() }
+      webStore.action = { [weak system] in system?.loadUnpacked() }
       ViewAnchors.tag(webStore, "extensions.empty.webStore")
       let views: [NSView?] = [line, webStore, unpacked]
       for view in views.compactMap({ $0 }) { addSubview(view) }

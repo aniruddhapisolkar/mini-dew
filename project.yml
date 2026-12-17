@@ -200,12 +200,7 @@ targets:
         INFOPLIST_FILE: Config/App-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: Config/Dew.entitlements
-        # Dev builds wear the Game Boy dev icon, AppIconDev; published ones the real AppIcon. It
-        # goes by the build counter: every local build keeps CURRENT_PROJECT_VERSION 0, and the update publisher
-        # always sets its own counter (1 and up), so a published build can't come out with the dev icon even when the
-        # publisher's code is older than this line.
-        DEW_APP_ICON_FOR_BUILD_0: AppIconDev
-        ASSETCATALOG_COMPILER_APPICON_NAME: "$(DEW_APP_ICON_FOR_BUILD_$(CURRENT_PROJECT_VERSION):default=AppIcon)"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
         LD_RUNPATH_SEARCH_PATHS: ["$(inherited)", "@executable_path/../Frameworks"]
         VALIDATE_PRODUCT: NO
     # A build over an app that put the picked icon on its own bundle for Finder (`AppIconController`, `Icon\r` and the

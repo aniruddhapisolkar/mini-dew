@@ -4,9 +4,9 @@ Experimental macOS WebKit fork of [Dew](https://github.com/computer-agent-labs/d
 
 ## Install on Apple silicon
 
-[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.1/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
+[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.2/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
 
-This preview is ad hoc signed and has not been notarized. macOS may block the first launch. The browser retains upstream interface labels and the development icon.
+This preview is ad hoc signed and has not been notarized. macOS may block the first launch. The black-and-white icon uses the original sun and wave silhouettes.
 
 ## Build
 
@@ -18,7 +18,9 @@ Open `build/DerivedData/Build/Products/Release/Dew.app`. This development build 
 
 ## Extensions
 
-On macOS 15.4 or newer, open Extensions, choose **+ → Load unpacked**, and select a trusted folder containing manifest.json. Review the requested access before loading. Reload the page to run content scripts. Extensions last for the current session in the shared profile. Private and isolated profiles do not load them.
+On macOS 15.4 or newer, open **Extensions → Install extension** or **+ → Install from ZIP or folder**. Choose a trusted ZIP archive or folder with `manifest.json` at its top level. Review the requested access, click **Install**, then reload open pages.
+
+The browser keeps a copy per shared profile and restores installed extensions and their enabled state on launch. Private and isolated profiles do not load them. Remove the old copy before installing a new version.
 
 This is experimental WebExtension support. Start with simple content scripts. Chrome Web Store installation, automatic updates, toolbar popups, native messaging and full Chrome API compatibility are unavailable. Some existing interface controls still refer to Chromium features.
 
