@@ -11,7 +11,7 @@ enum ShelfOpening {
     guard let library = env.context.shelfLibrary, let shelf = library.shelfItem(shelfID) else { return }
     let count = library.shelfPageCount(shelfID)
     guard count > 0 else { return }
-    let name = shelf.isUnsorted ? ShelfItem.unsortedTitle : shelf.displayTitle
+    let name = shelf.displayTitle
     guard count <= BrowserLibrary.shelfOpenConfirmLimit else {
       env.modals.present(.modalAlert(ModalContent(
         title: "Open \(count) pages?", icon: .symbol("books.vertical.fill"),

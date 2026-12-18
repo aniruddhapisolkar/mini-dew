@@ -173,4 +173,9 @@ public struct NewPageBackdrop: Equatable, Sendable {
     let day = calendar.ordinality(of: .day, in: .year, for: date) ?? 1
     return all[(day - 1) % all.count]
   }
+
+  /// A look backed by a registered custom homepage image (`BackdropArt.customPrefix`).
+  public static func customLook(artName: String) -> Look {
+    Look(.linear(degrees: 160), [("808080", 0), ("808080", 1)], art: artName)
+  }
 }

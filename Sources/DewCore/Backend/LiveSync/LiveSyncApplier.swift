@@ -660,25 +660,28 @@ public struct LiveSyncApplier {
     /// lands where its record says when it can sit there. Otherwise:
     /// - its folder isn't here yet: it waits (unapplied, tried again after each sync), as a page of a workspace this Mac
     ///   doesn't have does; a push sends folders before what's in them, so this is rare;
-    /// - its folder was deleted (here, in this plan, or on the server), or it's a page with no folder, under a page, past
-    ///   `ShelfItem.maxDepth` or in a loop: it moves as launch moves it (`restoreShelves`): a page to Unsorted, a folder
-    ///   to the top as a shelf, keeping its place in the order. The move goes up (both Macs make the same one), so a
-    ///   page saved into a shelf another Mac deleted meanwhile is kept, in Unsorted, on both.
-    /// A row of this Mac's left in a folder this plan deletes moves the same way. A delete of Unsorted is let go while
-    /// pages are in it (it goes up again). A row of a kind this build doesn't know waits.
+    /// - its folder was deleted (here, in this plan, or on the server), is legacy Unsorted, or it's a page with no folder,
+    ///   under a page, past `ShelfItem.maxDepth` or in a loop: a page moves to the default `"Bookmarks"` shelf (or the
+    ///   first shelf), and a folder moves to the top as a shelf, keeping its place in the order.
+    /// A row of this Mac's left in a folder this plan deletes moves the same way. Legacy Unsorted itself is never recreated.
+    /// A row of a kind this build doesn't know waits.
     mutating func bookmarks() {
       let gone = deletes(LiveSyncRecords.bookmark)
       let incoming = upserts(LiveSyncRecords.bookmark)
       guard !gone.isEmpty || !incoming.isEmpty else { return }
       var items = library.shelfItems
       var removed = Set<String>()
-      for key in gone where key.id != ShelfItem.unsortedID {
+      for key in gone {
         if items.removeValue(forKey: key.id) != nil { removed.insert(key.id); summary.deleted += 1 }
       }
       var touched = Set<String>()
       var made = Set<String>()
       for (key, f) in incoming {
         let id = key.id
+        if id == ShelfItem.unsortedID {
+          if items.removeValue(forKey: id) != nil { removed.insert(id); summary.deleted += 1 }
+          continue
+        }
         var item: ShelfItem
         if let existing = items[id] {
           item = existing
@@ -697,31 +700,29 @@ public struct LiveSyncApplier {
         if let v = f["sourceId"] { item.sourceID = v.string }
         if let v = f["keepsTitle"]?.bool { item.keepsTitle = v }
         if item.isPage && item.url == nil { fail(key); made.remove(id); continue }
-        if item.isUnsorted { item.parentID = nil; item.kind = .folder; item.url = nil }
         items[id] = item
         touched.insert(id)
       }
-      // A delete of Unsorted while pages are in it: let go (this Mac's goes up again).
-      if gone.contains(where: { $0.id == ShelfItem.unsortedID }), items[ShelfItem.unsortedID] != nil,
-         !items.values.contains(where: { $0.parentID == ShelfItem.unsortedID }) {
-        items[ShelfItem.unsortedID] = nil
+      if items.removeValue(forKey: ShelfItem.unsortedID) != nil {
         removed.insert(ShelfItem.unsortedID)
         summary.deleted += 1
       }
       // Where each row can sit: the rows that came, and this Mac's left in a folder that went.
       var check = touched
       if !removed.isEmpty { for item in items.values where item.parentID.map(removed.contains) == true { check.insert(item.id) } }
-      func folderGone(_ id: String) -> Bool { removed.contains(id) || applier.isDeletedOnServer(LiveRecordKey(LiveSyncRecords.bookmark, id)) }
+      func folderGone(_ id: String) -> Bool {
+        id == ShelfItem.unsortedID || removed.contains(id) || applier.isDeletedOnServer(LiveRecordKey(LiveSyncRecords.bookmark, id))
+      }
       enum Place { case fine, waits, misplaced }
       func place(_ item: ShelfItem) -> Place {
         var depth = 0
         var seen: Set<String> = [item.id]
         var current = item
         while let parentID = current.parentID {
+          if parentID == ShelfItem.unsortedID { return .misplaced }
           guard let parent = items[parentID] else { return folderGone(parentID) ? .misplaced : .waits }
           depth += 1
-          if parent.kind != .folder || !seen.insert(parentID).inserted || depth > ShelfItem.maxDepth
-            || (current.kind == .folder && parent.isUnsorted) { return .misplaced }
+          if parent.kind != .folder || !seen.insert(parentID).inserted || depth > ShelfItem.maxDepth { return .misplaced }
           current = parent
         }
         if item.isPage { return item.parentID == nil ? .misplaced : .fine }
@@ -741,16 +742,24 @@ public struct LiveSyncApplier {
           waiting = true
         }
       }
+      func defaultShelfID(addedAt: Date) -> String {
+        let shelves = items.values.filter { $0.isShelf && !$0.isUnsorted }.sorted(by: BrowserLibrary.shelfOrder)
+        if let bookmarks = shelves.first(where: { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("Bookmarks") == .orderedSame }) {
+          return bookmarks.id
+        }
+        if let first = shelves.first { return first.id }
+        let sortKey = SortKey.between(shelves.last?.sortKey, nil) ?? ((shelves.last?.sortKey ?? 0) + 1)
+        let shelf = ShelfItem(id: UUID().uuidString, parentID: nil, sortKey: sortKey, kind: .folder,
+                              title: "Bookmarks", icon: ShelfItem.defaultShelfIcon, addedAt: addedAt)
+        items[shelf.id] = shelf
+        touched.insert(shelf.id)
+        made.insert(shelf.id)
+        return shelf.id
+      }
       for id in check.sorted() {
         guard var item = items[id], place(item) == .misplaced else { continue }
         if item.isPage {
-          item.parentID = ShelfItem.unsortedID
-          if items[ShelfItem.unsortedID] == nil {
-            items[ShelfItem.unsortedID] = ShelfItem(id: ShelfItem.unsortedID, parentID: nil, sortKey: 0, kind: .folder,
-                                                    title: ShelfItem.unsortedTitle, icon: ShelfItem.unsortedIcon, addedAt: item.addedAt)
-            removed.remove(ShelfItem.unsortedID)
-            touched.insert(ShelfItem.unsortedID)
-          }
+          item.parentID = defaultShelfID(addedAt: item.addedAt)
         } else {
           item.parentID = nil
         }

@@ -468,7 +468,7 @@ final class WebKitCompatBridge {
       let targetParentID: String?
       if let parentIDArg {
         if parentIDArg == "0" || parentIDArg == "2" {
-          targetParentID = nil // top-level shelf for folders, or Unsorted for pages
+          targetParentID = nil // top-level shelf for folders, or default shelf for pages
         } else if parentIDArg == "1" {
           if let bar = library.shelfChildren(of: nil).first(where: { $0.kind == .folder && $0.title == ShelfItem.barShelfTitle }) {
             targetParentID = bar.id
@@ -479,11 +479,11 @@ final class WebKitCompatBridge {
           targetParentID = parentIDArg
         }
       } else {
-        targetParentID = ShelfItem.unsortedID
+        targetParentID = nil
       }
 
       if let urlStr, let url = URL(string: urlStr) {
-        let destFolder = targetParentID ?? ShelfItem.unsortedID
+        let destFolder = targetParentID ?? library.ensureDefaultShelf().id
         if let item = library.placePage(url: url, title: title.isEmpty ? url.absoluteString : title, in: destFolder) {
           let dict = bookmarkDictionary(for: item, index: 0)
           pushEvent("bookmarksCreated", args: [item.id, dict])
@@ -527,7 +527,7 @@ final class WebKitCompatBridge {
             let dest = payload["destination"] as? [String: Any] else { return nil }
       if let url = item.url, let newParent = dest["parentId"] as? String {
         let targetFolder = newParent == "1" ?
-          (library.shelfChildren(of: nil).first(where: { $0.title == ShelfItem.barShelfTitle })?.id ?? ShelfItem.unsortedID)
+          (library.shelfChildren(of: nil).first(where: { $0.title == ShelfItem.barShelfTitle })?.id ?? library.ensureDefaultShelf().id)
           : newParent
         _ = library.movePage(url: url, title: item.title, to: targetFolder)
       }

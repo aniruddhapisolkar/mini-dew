@@ -300,6 +300,9 @@ final class AppServices {
     scheduler = ClockScheduler()
     preferences = Preferences(defaults: defaults)
     history = HistoryStore(database: database, recording: preferences.historyRecording)
+    if let filename = preferences.customHomepageBackgroundFile {
+      HomepageBackgroundStore.activate(filename: filename, in: userDataDirectory)
+    }
     // Settings › Advanced › Experimental "Per-page profiles": the library reads it for every page's profile, before any
     // browser is made.
     library.perPageProfiles = preferences.perPageProfiles

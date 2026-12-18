@@ -23,7 +23,7 @@ extension Commands {
 
       CommandDefinition(.showShelves, fixedRow: {
         CommandRow(title: "Show bookmarks", icon: .symbol("books.vertical.fill"), category: .shelves,
-                   keywords: "bookmarks library unsorted read later", priority: .medium)
+                   keywords: "bookmarks library read later", priority: .medium)
       }) { inv in
         inv.modals.present(.shelves, keyboardShortcut: inv.keyboardShortcut)
         inv.env.hints.signal(.shelvesOpened)
@@ -32,7 +32,7 @@ extension Commands {
       // ★ in Lazy Search (also `*` there, to pick a shelf or folder).
       CommandDefinition(.searchShelves, fixedRow: {
         CommandRow(title: "Search bookmarks", icon: .symbol("star.fill"), category: .shelves,
-                   keywords: "shelves find star unsorted read later", priority: .medium)
+                   keywords: "shelves find star read later", priority: .medium)
       }) { inv in
         if !inv.env.toggleNewPagesOwnSearch(.mode(.bookmarks(scopeID: nil, path: nil)), keyboardShortcut: inv.keyboardShortcut) {
           inv.modals.present(.lazySearch(LazySearchRequest(filter: .bookmarks(scopeID: nil, path: nil))), keyboardShortcut: inv.keyboardShortcut)
@@ -105,8 +105,7 @@ extension Commands {
     context.exportShelves()
   }
 
-  /// The first press keeps the pages at the top of Unsorted (the first selected on top); when every one is on Shelves
-  /// already it opens the shelf picker for them.
+  /// Opens the shelf picker directly so saved pages go straight into a chosen (or newly created) shelf.
   @MainActor
   private static func save(_ inv: CommandInvocation, _ target: CommandTarget) {
     guard let library = inv.context.shelfLibrary else { return }
@@ -118,24 +117,13 @@ extension Commands {
     guard !pages.isEmpty else { return }
     // The selection ends only when it was what was saved (not when a mini-window's page was).
     if !one && takesSelection(inv.context, target) { inv.context.selectedTabIDs = [] }
-    let fresh = pages.filter { !library.isShelved($0.url) }
     defer {
       // A page renamed in the sidebar keeps that name on Shelves, given back on visits as a name given on Shelves is.
       for page in pages where page.ownTitle != nil { library.renameShelfPage(url: page.url, to: page.title, ownTitle: page.ownTitle) }
     }
-    if fresh.isEmpty {
-      // Over a mini-window's page when it was that page (`b` there): the picker shows in the mini-window.
-      let miniWindowTab = target.includesMiniWindow ? inv.context.miniWindowTabID : nil
-      inv.modals.present(.shelfPicker(ShelfPickerRequest(pages: pages, tabID: miniWindowTab)), keyboardShortcut: inv.keyboardShortcut)
-      return
-    }
-    for page in fresh.reversed() { library.saveToUnsorted(url: page.url, title: page.title) }
+    let miniWindowTab = target.includesMiniWindow ? inv.context.miniWindowTabID : nil
+    inv.modals.present(.shelfPicker(ShelfPickerRequest(pages: pages, tabID: miniWindowTab)), keyboardShortcut: inv.keyboardShortcut)
     inv.env.hints.signal(.pageSavedToShelves)
-    let command: CommandID = if case .secondaryTab = target { .saveSidePage } else { .savePage }
-    let again = inv.env.shortcuts.commandKeyShortcut(for: command).map(inv.env.shortcuts.keycap)
-    let title = fresh.count == 1 ? "Bookmark added" : "Saved \(fresh.count) pages to Unsorted"
-    inv.context.showToast(ToastRequest(id: "shelves.saved", title: title, icon: "star.fill",
-                                       shortcut: fresh.count == 1 ? again : nil, shortcutText: fresh.count == 1 && again != nil ? "Choose folder" : nil))
   }
 }
 

@@ -4,7 +4,7 @@ Experimental macOS WebKit fork of [Dew](https://github.com/computer-agent-labs/d
 
 ## Install on Apple silicon
 
-[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.6/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
+[Download the DMG](https://github.com/aniruddhapisolkar/mini-dew/releases/download/v0.1.0-preview.7/mini-dew-arm64.dmg) for macOS 15 or later. Open it, drag **Mini Browser** into **Applications**, then eject the disk image. Launch Mini Browser from Applications.
 
 This preview is ad hoc signed and has not been notarized. macOS may block the first launch.
 

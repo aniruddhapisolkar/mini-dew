@@ -1,9 +1,9 @@
 import AppKit
 import DewCore
 
-/// Where saved pages go, on the second ⌘S (Modals/Screens/ShelfPickerModalView.swift's `ShelfPickerModalView`, in
+/// Where saved pages go, on ⌘S (Modals/Screens/ShelfPickerModalView.swift's `ShelfPickerModalView`, in
 /// AppKit): the app's list modal (`ModalSearchList`) with the books' icon, its rows
-/// Unsorted, each shelf and the folders inside it as paths ("Recipes › Baking"), "Here" at the right of a place every page
+/// each shelf and the folders inside it as paths ("Recipes › Baking"), "Here" at the right of a place every page
 /// is in, then "Remove from Shelves" while any is on Shelves; typing filters them, and a name no shelf has offers
 /// "New shelf: <name>". A pick moves the pages there (and only there; when that takes them off other places, "Moved to …"
 /// with Undo); ⌥⏎ or an ⌥-click puts them there too, keeping them where they are, and while ⌥ is held the highlighted row

@@ -59,18 +59,15 @@ struct ShelfImportPlan {
     }
   }
 
-  /// Pages to the end of Unsorted, newest first, each keeping when it was added (so an old one shows faded).
+  /// Pages from Safari Reading List into a normal `"Reading List"` shelf, newest first.
   mutating func unsorted(_ bookmarks: [ImportedBookmarkNode.Bookmark]) {
     let sorted = bookmarks.enumerated().sorted { a, b in
       let (x, y) = (a.element.added ?? now, b.element.added ?? now)
       return x != y ? x > y : a.offset < b.offset
     }.map(\.element)
     guard !sorted.isEmpty else { return }
-    if library.unsortedShelf == nil {
-      items.append(ShelfItem(id: ShelfItem.unsortedID, parentID: nil, sortKey: 0, kind: .folder, title: ShelfItem.unsortedTitle,
-                             icon: ShelfItem.unsortedIcon, addedAt: now))
-    }
-    for bookmark in sorted { page(bookmark.title, bookmark.url, added: bookmark.added, sourceID: bookmark.id, in: ShelfItem.unsortedID) }
+    let nodes = sorted.map { ImportedBookmarkNode.bookmark(title: $0.title, url: $0.url, added: $0.added, id: $0.id) }
+    shelf(named: "Reading List", icon: "📖", children: nodes)
   }
 
   private mutating func fill(_ folderID: String, with nodes: [ImportedBookmarkNode], depth: Int) {

@@ -1042,6 +1042,13 @@ enum GeneralPreferences {
                            control: .toggle(id: nil, disabled: false, disabledValue: false, get: { !settings.settings.blockAccidentalQuitProtection },
                                             set: { settings.settings.blockAccidentalQuitProtection = !$0 })),
         ]),
+        Settings.Group(title: "Import", footer: nil, rows: [
+          Settings.Row(title: "Import from another browser",
+                       subtitle: "Bring over bookmarks, history, cookies, passwords, extensions, and open pages.",
+                       control: .button(title: "Import…", prominent: false, id: "importBrowser") {
+                         env.modals.present(.syncBrowserView(importTypes: nil), keyboardShortcut: false)
+                       }),
+        ]),
         // Everything about Lazy Search: where it searches, Site Search's keywords, loading ahead, and its blur.
         Settings.Group(title: "Lazy Search", footer: nil, rows: [
           Settings.Row(title: "Search engine", control: .picker(id: nil, titles: engines.map(\.displayTitle),
@@ -1118,6 +1125,7 @@ enum GeneralPreferences {
     let theme = ThemePickerRow(app: app, selection: .init(get: { ctx.colorScheme }, set: { ctx.colorScheme = $0 }),
                                    thumbnail: { look, w in SettingsLookPicture(app: app, look: look, width: w) },
                                    editCustom: { ctx.showThemePicker() }, locked: ctx.themeLockedByIncognito)
+    let homepageBackground = HomepageBackgroundRow(app: app)
     let appIcon = AppIconPickerRow(app: app, choices: AppIconController.shared.choices)
     // Every window's, this Mac's only (`SidebarPlacement`, `SidebarSpacing`): Theme's cards.
     let sidebar = SidebarPlacementPickerRow(app: app, context: ctx)
@@ -1137,6 +1145,7 @@ enum GeneralPreferences {
         ]),
         Settings.Group(title: "Look", footer: nil, rows: [
           Settings.Row(title: "Theme", custom: { width in (theme, theme.height(width: width)) }, customIsLive: true),
+          Settings.Row(title: "Homepage background", custom: { width in (homepageBackground, homepageBackground.height(width: width)) }, customIsLive: true),
           Settings.Row(title: "App icon", custom: { width in (appIcon, appIcon.height(width: width)) }, customIsLive: true),
           Settings.Row(title: "Sidebar position", custom: { width in (sidebar, sidebar.height(width: width)) }, customIsLive: true),
         ] + (ctx.sidebarPlacement.isHorizontal ? [] : [

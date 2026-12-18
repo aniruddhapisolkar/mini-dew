@@ -55,11 +55,9 @@ struct ShelfTree: Sendable {
     return sections
   }
 
-  /// Every page in the cards' order: Unsorted's (newest first), then each shelf's sections.
+  /// Every page in the cards' order: each shelf's sections in order.
   var pagesInOrder: [ShelvedPage] {
     var pages: [ShelvedPage] = []
-    let unsorted = [ShelfItem.unsortedTitle]
-    for page in unsortedPages { pages.append(ShelvedPage(page: page, path: unsorted, placeIDs: [ShelfItem.unsortedID])) }
     for shelf in shelves {
       let shelfName = Self.folderName(shelf)
       for section in sections(shelf.id) {
@@ -75,9 +73,9 @@ struct ShelfTree: Sendable {
     return pages
   }
 
-  /// Where the shelf picker can put a page: Unsorted, then each shelf followed by its folders, as paths.
+  /// Where the shelf picker can put a page: each shelf followed by its folders, as paths.
   var places: [ShelfPlace] {
-    var places = [ShelfPlace(id: ShelfItem.unsortedID, path: ShelfItem.unsortedTitle, icon: ShelfItem.unsortedIcon, isShelf: true)]
+    var places: [ShelfPlace] = []
     for shelf in shelves {
       let icon = shelf.icon ?? ShelfItem.defaultShelfIcon
       places.append(ShelfPlace(id: shelf.id, path: Self.folderName(shelf), icon: icon, isShelf: true))

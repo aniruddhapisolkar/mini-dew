@@ -1,6 +1,7 @@
 import AppKit
 import DewCore
 import QuartzCore
+import UniformTypeIdentifiers
 
 // Settings › General › Look's two rows of picture cards (UI/Preferences/GeneralPreferencesView.swift's `ThemePickerRow`,
 // and UI/Preferences/AppIconPickerRow.swift's `AppIconPickerRow`, in AppKit): the theme's five looks and the app's icons,
@@ -838,6 +839,11 @@ final class SettingsChoiceTile: NSView {
 
   override var isFlipped: Bool { true }
 
+  func setDetail(_ detail: String) {
+    detailLabel.stringValue = detail
+    needsLayout = true
+  }
+
   /// 9 + the picture + 2 + (5 + the name's line) + 2 + the detail's line + 9.
   var height: CGFloat {
     let pad = ThemePickerRow.tilePadding
@@ -1515,5 +1521,313 @@ final class SidebarSpacingPicture: NSView {
   override func viewDidChangeBackingProperties() {
     super.viewDidChangeBackingProperties()
     needsLayout = true
+  }
+}
+
+// MARK: - Homepage Background Row
+
+/// Appearance's Homepage background row: matches Theme, App icon, Sidebar position, and Sidebar spacing using
+/// `SettingsChoiceTile` cards (`Default` vs `Custom`) and standard `SettingsButton` controls (`Upload…`/`Change…`, `Remove`).
+@MainActor
+final class HomepageBackgroundRow: NSView, ListRow {
+  private let app: AppState
+  private let text = SettingsRowText(title: "Homepage background", subtitle: "Shown on new pages and empty workspaces.")
+  private let defaultPicture = HomepageBackgroundPreview(isCustom: false)
+  private let customPicture = HomepageBackgroundPreview(isCustom: true)
+  private var defaultTile: SettingsChoiceTile!
+  private var customTile: SettingsChoiceTile!
+  private var uploadButton: StandardButton!
+  private var removeButton: StandardButton!
+  private var observation: StateObservation?
+  private var shown = Shown()
+
+  private struct Shown: Equatable {
+    var usesCustom = false
+    var filename: String?
+    var displayName: String?
+    var dark = false
+    var colors = SettingsChoiceColors()
+  }
+
+  init(app: AppState) {
+    self.app = app
+    super.init(frame: .zero)
+    wantsLayer = true
+    addSubview(text)
+
+    defaultTile = SettingsChoiceTile(
+      app: app,
+      picture: defaultPicture,
+      pictureHeight: Self.pictureHeight,
+      title: "Default",
+      detail: "Changes daily"
+    ) { [weak self] in
+      self?.app.preferences.usesCustomHomepageBackground = false
+    }
+    defaultTile.setAccessibilityLabel("Default homepage background")
+    defaultTile.setAccessibilityIdentifier("preferences.homepageBackground.default")
+    ViewAnchors.tag(defaultTile, "preferences.homepageBackground.default")
+    addSubview(defaultTile)
+
+    customTile = SettingsChoiceTile(
+      app: app,
+      picture: customPicture,
+      pictureHeight: Self.pictureHeight,
+      title: "Custom",
+      detail: "Upload an image"
+    ) { [weak self] in
+      guard let self else { return }
+      if self.hasActiveCustomImage {
+        self.app.preferences.usesCustomHomepageBackground = true
+      } else {
+        self.chooseImage()
+      }
+    }
+    customTile.setAccessibilityLabel("Custom homepage background")
+    customTile.setAccessibilityIdentifier("preferences.homepageBackground.custom")
+    ViewAnchors.tag(customTile, "preferences.homepageBackground.custom")
+    addSubview(customTile)
+
+    uploadButton = SettingsButton.make(app: app, title: "Upload…", prominent: false, id: "homepageBackground.upload") { [weak self] in
+      self?.chooseImage()
+    }
+    removeButton = SettingsButton.make(app: app, title: "Remove", prominent: false, id: "homepageBackground.remove") { [weak self] in
+      self?.removeImage()
+    }
+    addSubview(uploadButton)
+    addSubview(removeButton)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  override var isFlipped: Bool { true }
+
+  private static let tileWidth: CGFloat = max(ThemePickerRow.tileWidth, 148)
+  /// Exact 130 × 69 card picture aspect ratio matching `ThemePickerRow` and `SidebarPlacementPickerRow`.
+  private static var pictureHeight: CGFloat { (tileWidth - 2 * ThemePickerRow.tilePadding) * 69 / 130 }
+
+  private var hasActiveCustomImage: Bool {
+    guard let filename = app.preferences.customHomepageBackgroundFile else { return false }
+    let artName = HomepageBackgroundStore.artName(for: filename)
+    return BackdropArt.named(artName) != nil || HomepageBackgroundStore.activate(filename: filename, in: app.dataDirectory) != nil
+  }
+
+  private func chooseImage() {
+    let panel = NSOpenPanel()
+    panel.title = "Choose homepage background"
+    panel.prompt = "Choose"
+    panel.allowedContentTypes = [.image]
+    panel.allowsMultipleSelection = false
+    panel.canChooseDirectories = false
+    let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+      MainActor.assumeIsolated {
+        guard let self, response == .OK, let url = panel.url else { return }
+        self.installImage(from: url)
+      }
+    }
+    if let window {
+      panel.beginSheetModal(for: window, completionHandler: handler)
+    } else {
+      panel.begin(completionHandler: handler)
+    }
+  }
+
+  private func installImage(from url: URL) {
+    do {
+      let installed = try HomepageBackgroundStore.install(
+        from: url,
+        in: app.dataDirectory,
+        replacing: app.preferences.customHomepageBackgroundFile
+      )
+      app.preferences.customHomepageBackgroundFile = installed.filename
+      app.preferences.customHomepageBackgroundName = installed.displayName
+      app.preferences.usesCustomHomepageBackground = true
+      apply()
+    } catch {
+      app.toasts.post(Toast(
+        title: "Couldn't set background",
+        text: error.localizedDescription,
+        icon: "exclamationmark.triangle.fill"
+      ))
+    }
+  }
+
+  private func removeImage() {
+    let old = app.preferences.customHomepageBackgroundFile
+    app.preferences.usesCustomHomepageBackground = false
+    app.preferences.customHomepageBackgroundFile = nil
+    app.preferences.customHomepageBackgroundName = nil
+    HomepageBackgroundStore.remove(filename: old, in: app.dataDirectory)
+    apply()
+  }
+
+  private func updateButtonTitle(_ title: String) {
+    guard let label = uploadButton.content.subviews.first as? NSTextField, label.stringValue != title else { return }
+    label.stringValue = title
+    uploadButton.setAccessibilityLabel(title)
+    needsLayout = true
+  }
+
+  private func read() -> Shown {
+    let dark = switch app.palette.setting {
+    case .light: false
+    case .dark: true
+    case .system, .magic: app.palette.systemIsDark
+    case .custom: app.palette.customTheme.appearance.isDark(systemIsDark: app.palette.systemIsDark)
+    }
+    return Shown(
+      usesCustom: app.preferences.usesCustomHomepageBackground,
+      filename: app.preferences.customHomepageBackgroundFile,
+      displayName: app.preferences.customHomepageBackgroundName,
+      dark: dark,
+      colors: SettingsChoiceColors(app: app)
+    )
+  }
+
+  private func apply() {
+    let next = read()
+    shown = next
+    let customArt: BackdropArt? = next.filename.flatMap {
+      let name = HomepageBackgroundStore.artName(for: $0)
+      return BackdropArt.named(name)
+        ?? HomepageBackgroundStore.activate(filename: $0, in: app.dataDirectory).flatMap(BackdropArt.named)
+    }
+    let hasCustom = customArt != nil
+    defaultPicture.art = NewPageBackdrop.pick(on: NewPageLook.pinnedDate ?? Date()).look(dark: next.dark).picture
+    defaultPicture.dark = next.dark
+    customPicture.art = customArt
+    customPicture.dark = next.dark
+    customPicture.accent = next.colors.accent
+
+    defaultTile.on = !(next.usesCustom && hasCustom)
+    defaultTile.colors = next.colors
+    customTile.on = next.usesCustom && hasCustom
+    customTile.colors = next.colors
+    customTile.setDetail(hasCustom ? (next.displayName ?? "Custom image") : "Upload an image")
+
+    updateButtonTitle(hasCustom ? "Change…" : "Upload…")
+    removeButton.isHidden = !hasCustom
+    needsLayout = true
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil {
+      observation?.cancel()
+      observation = nil
+      return
+    }
+    guard observation == nil else { return }
+    observation = StateObservation(value: { [weak self] in self?.read() ?? Shown() }, changed: { [weak self] _ in
+      self?.apply()
+    })
+    apply()
+  }
+
+  func height(width: CGFloat) -> CGFloat {
+    let textWidth = max(120, width - 28 - 200)
+    let headerHeight = max(text.height(width: textWidth), SettingsButton.size(uploadButton).height)
+    return max(40, 10 + headerHeight + 12 + max(defaultTile.height, customTile.height) + 10)
+  }
+
+  override func layout() {
+    super.layout()
+    let uploadSize = SettingsButton.size(uploadButton)
+    let removeSize = SettingsButton.size(removeButton)
+    let trailingButtonsWidth = uploadSize.width + (removeButton.isHidden ? 0 : 8 + removeSize.width)
+    let textWidth = max(0, bounds.width - 28 - trailingButtonsWidth - 12)
+    let th = text.height(width: textWidth)
+    let headerHeight = max(th, uploadSize.height)
+    text.frame = CGRect(x: 14, y: 10 + (headerHeight - th) / 2, width: textWidth, height: th)
+
+    let uploadX = max(14, bounds.width - 14 - uploadSize.width)
+    let buttonY = 10 + (headerHeight - uploadSize.height) / 2
+    SettingsButton.place(uploadButton, at: CGPoint(x: uploadX, y: buttonY))
+    if !removeButton.isHidden {
+      SettingsButton.place(removeButton, at: CGPoint(x: uploadX - 8 - removeSize.width, y: buttonY))
+    }
+
+    let y = 10 + headerHeight + 12
+    let gap = ThemePickerRow.gap(width: bounds.width, count: ThemePickerRow.looks.count)
+    let tileW = Self.tileWidth
+    defaultTile.frame = CGRect(x: 14, y: y, width: tileW, height: defaultTile.height)
+    customTile.frame = CGRect(x: 14 + tileW + gap, y: y, width: tileW, height: customTile.height)
+  }
+}
+
+/// Thumbnail preview for `HomepageBackgroundRow` matching `SettingsChoiceTile`'s picture slot (rounded continuous rect,
+/// crisp nearest-neighbor for dithered built-ins, smooth high-quality aspect-fill for uploaded photos, subtle empty slot).
+@MainActor
+private final class HomepageBackgroundPreview: NSView {
+  let isCustom: Bool
+  var art: BackdropArt? { didSet { if art !== oldValue { needsDisplay = true } } }
+  var dark = false { didSet { if dark != oldValue { needsDisplay = true } } }
+  var accent = NSColor.controlAccentColor { didSet { if accent != oldValue { needsDisplay = true } } }
+
+  init(isCustom: Bool) {
+    self.isCustom = isCustom
+    super.init(frame: .zero)
+    wantsLayer = true
+    layer?.masksToBounds = true
+    layer?.cornerCurve = .continuous
+    layer?.cornerRadius = 6
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
+
+  override var isFlipped: Bool { true }
+
+  override func draw(_ dirtyRect: NSRect) {
+    guard let cg = NSGraphicsContext.current?.cgContext, bounds.width > 0, bounds.height > 0 else { return }
+    let clipPath = Shapes.continuous(bounds, radius: 6)
+    cg.saveGState()
+    cg.addPath(clipPath)
+    cg.clip()
+
+    if let art {
+      let image = art.image
+      let fill = max(bounds.width / CGFloat(image.width), bounds.height / CGFloat(image.height))
+      let drawn = CGSize(width: CGFloat(image.width) * fill, height: CGFloat(image.height) * fill)
+      let dest = CGRect(x: (bounds.width - drawn.width) / 2, y: (bounds.height - drawn.height) / 2,
+                        width: drawn.width, height: drawn.height)
+      cg.interpolationQuality = art.smoothScaling ? .high : .none
+      cg.saveGState()
+      cg.translateBy(x: 0, y: bounds.height)
+      cg.scaleBy(x: 1, y: -1)
+      cg.draw(image, in: dest)
+      cg.restoreGState()
+    } else if isCustom {
+      let fillColor = dark ? NSColor.white.withAlphaComponent(0.06) : NSColor.black.withAlphaComponent(0.04)
+      cg.setFillColor(fillColor.cgColor)
+      cg.fill(bounds)
+      if let symbol = SymbolImages.image("photo.badge.plus", pointSize: 18, weight: .medium,
+                                         color: .secondaryLabelColor, appearance: effectiveAppearance,
+                                         scale: window?.backingScaleFactor ?? 2) {
+        let size = symbol.size
+        let rect = CGRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2,
+                          width: size.width, height: size.height)
+        cg.saveGState()
+        cg.translateBy(x: 0, y: bounds.height)
+        cg.scaleBy(x: 1, y: -1)
+        cg.draw(symbol.image, in: rect)
+        cg.restoreGState()
+      }
+    }
+    cg.restoreGState()
+
+    cg.saveGState()
+    cg.addPath(Shapes.continuous(bounds.insetBy(dx: 0.5, dy: 0.5), radius: 5.5))
+    cg.setLineWidth(1)
+    let stroke = (dark ? NSColor.white.withAlphaComponent(0.14) : NSColor.black.withAlphaComponent(0.10)).cgColor
+    cg.setStrokeColor(stroke)
+    cg.strokePath()
+    cg.restoreGState()
+  }
+
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
   }
 }

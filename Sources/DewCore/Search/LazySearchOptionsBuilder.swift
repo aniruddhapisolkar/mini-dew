@@ -991,7 +991,7 @@ struct LazySearchOptionsBuilder {
     let places = terms.isEmpty
       ? under.filter { $0.parentID == scopeID || (scopeID == nil && $0.isShelf) }
       : under.filter { SearchTokens($0.name.lowercased()).matches(terms) }
-    let shown = places.filter { (snapshot.shelfPageCounts[$0.id] ?? 0) > 0 || $0.isShelf && $0.id != ShelfItem.unsortedID }
+    let shown = places.filter { (snapshot.shelfPageCounts[$0.id] ?? 0) > 0 || $0.isShelf }
     // Each row says its kind on its right, as an app's places do ("Channel"): "Shelf", "Folder".
     let listed = Array(shown.prefix(terms.isEmpty ? 40 : 6))
     for (kind, isShelf) in [("Shelf", true), ("Folder", false)] {
@@ -1038,8 +1038,6 @@ struct LazySearchOptionsBuilder {
     var subtitle: String?
     if let tab, let workspace = tab.workspaceID.flatMap({ snapshot.workspaceByID[$0] }) {
       subtitle = workspace.id == snapshot.currentWorkspaceID ? "– already open here" : "– already open in \(workspace.title)"
-    } else if shelved.isUnsorted {
-      subtitle = "– kept \(RelativeTime.full(shelved.page.addedAt, now: model.env.now()))"
     }
     var option = LazySearchOption(
       id: "\(section)|shelf:\(shelved.page.id)", action: .historyItem(url: url, openTabID: tabID, pendingDeletion: false),

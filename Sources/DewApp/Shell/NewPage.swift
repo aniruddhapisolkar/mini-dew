@@ -226,11 +226,11 @@ final class NewPage: NSView {
     private weak var page: NewPage?
     private(set) var running = false
 
-    func request(_ view: NewPage, art: CGImage, box: CGSize, scale: CGFloat, space: CGColorSpace) {
+    func request(_ view: NewPage, art: CGImage, smooth: Bool, box: CGSize, scale: CGFloat, space: CGColorSpace) {
       if view.standIn { cover = view } else { page = view }
       guard !running else { return }
       running = true
-      NewPage.frostOffMain(art, box: box, scale: scale, space: space) { [weak self] image in
+      NewPage.frostOffMain(art, smooth: smooth, box: box, scale: scale, space: space) { [weak self] image in
         guard let self else { return }
         running = false
         guard image != nil else { return }
@@ -249,7 +249,7 @@ final class NewPage: NSView {
     self.swipeFrost = swipeFrost
     self.app = app
     self.standIn = standIn
-    look = NewPageLook.look(app.palette)
+    look = NewPageLook.look(app.palette, preferences: app.preferences)
     super.init(frame: .zero)
     wantsLayer = true
     layer?.masksToBounds = true
@@ -294,6 +294,8 @@ final class NewPage: NSView {
       _ = self.app.palette.setting
       _ = self.app.palette.systemIsDark
       _ = self.app.palette.customTheme
+      _ = self.app.preferences.usesCustomHomepageBackground
+      _ = self.app.preferences.customHomepageBackgroundFile
     }, changed: { [weak self] _ in self?.refresh() })
   }
 
@@ -348,14 +350,14 @@ final class NewPage: NSView {
   /// - Returns: whether it turned `showsWallpaper` on.
   @discardableResult
   static func writePalette(_ app: AppState) -> Bool {
-    let look = NewPageLook.look(app.palette)
+    let look = NewPageLook.look(app.palette, preferences: app.preferences)
     let turnedOn = !app.palette.showsWallpaper
     app.palette.apply(wallpaper: look.wallpaperColors, showsWallpaper: true)
     return turnedOn
   }
 
   private func appeared() {
-    look = NewPageLook.look(app.palette)
+    look = NewPageLook.look(app.palette, preferences: app.preferences)
     guard !standIn else {
       needsLayout = true
       return
@@ -388,7 +390,7 @@ final class NewPage: NSView {
 
   private func refresh() {
     guard window != nil, !isHidden else { return }
-    let look = NewPageLook.look(app.palette)
+    let look = NewPageLook.look(app.palette, preferences: app.preferences)
     guard look != self.look else { return }
     self.look = look
     report(look)
@@ -467,14 +469,14 @@ final class NewPage: NSView {
   /// with its edges kept (normalized: they don't fade toward clear), at `scale` / 4. Blurred and handed back in
   /// `space`, the window's: the picture is matched into the window's color space before its blur, and the result
   /// rounded once; an sRGB picture blurred, rounded, then matched by Core Animation came out about half a level darker.
-  private func frostedPicture(_ art: CGImage, box: CGSize, scale: CGFloat, space window: CGColorSpace) -> CGImage? {
+  private func frostedPicture(_ art: CGImage, smooth: Bool, box: CGSize, scale: CGFloat, space window: CGColorSpace) -> CGImage? {
     if let hit = Self.cachedFrost(art, box: box, scale: scale, space: window) { return hit }
     if standIn || swipeFrost.running || waitingForSwipeFrost {
       // Keep the same full picture under the veil until its blur is ready.
-      swipeFrost.request(self, art: art, box: box, scale: scale, space: window)
+      swipeFrost.request(self, art: art, smooth: smooth, box: box, scale: scale, space: window)
       return nil
     }
-    guard let image = Self.renderFrost(art, box: box, scale: scale, space: window, context: Self.frostContext(window)) else { return nil }
+    guard let image = Self.renderFrost(art, smooth: smooth, box: box, scale: scale, space: window, context: Self.frostContext(window)) else { return nil }
     Self.storeFrost(image, art: art, box: box, scale: scale, space: window)
     return image
   }
@@ -507,7 +509,7 @@ final class NewPage: NSView {
 
   /// `art` blurred as the frost draws it: pure, so it runs off the main thread too with its own `context`, never
   /// the shared `frostContexts` (that table is the main actor's).
-  nonisolated private static func renderFrost(_ art: CGImage, box: CGSize, scale: CGFloat, space window: CGColorSpace,
+  nonisolated private static func renderFrost(_ art: CGImage, smooth: Bool, box: CGSize, scale: CGFloat, space window: CGColorSpace,
                                               context ciContext: CIContext) -> CGImage? {
     let work = max(0.5, scale / 4)
     let width = Int((box.width * work).rounded(.up)), height = Int((box.height * work).rounded(.up))
@@ -516,7 +518,7 @@ final class NewPage: NSView {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
     let fill = max(CGFloat(width) / CGFloat(art.width), CGFloat(height) / CGFloat(art.height))
     let drawn = CGSize(width: CGFloat(art.width) * fill, height: CGFloat(art.height) * fill)
-    context.interpolationQuality = .none
+    context.interpolationQuality = smooth ? .high : .none
     context.draw(art, in: CGRect(x: (CGFloat(width) - drawn.width) / 2, y: (CGFloat(height) - drawn.height) / 2,
                                  width: drawn.width, height: drawn.height))
     guard let still = context.makeImage() else { return nil }
@@ -533,20 +535,21 @@ final class NewPage: NSView {
   /// What crosses to the blur's queue and back (Core Graphics' and Core Image's objects are immutable or used by one job).
   private struct FrostWork: @unchecked Sendable {
     let art: CGImage
+    let smooth: Bool
     let space: CGColorSpace
     let image: CGImage?
   }
 
   /// Works out `art`'s frost off the main thread and keeps it: `done` runs on the main actor with the picture, or
   /// nil. A blur already kept comes back at once.
-  static func frostOffMain(_ art: CGImage, box: CGSize, scale: CGFloat, space: CGColorSpace,
+  static func frostOffMain(_ art: CGImage, smooth: Bool = false, box: CGSize, scale: CGFloat, space: CGColorSpace,
                            done: @escaping @MainActor @Sendable (CGImage?) -> Void) {
     if let hit = cachedFrost(art, box: box, scale: scale, space: space) { return done(hit) }
-    let work = FrostWork(art: art, space: space, image: nil)
+    let work = FrostWork(art: art, smooth: smooth, space: space, image: nil)
     DispatchQueue.global(qos: .userInitiated).async {
       let context = CIContext(options: [.workingColorSpace: work.space, .outputColorSpace: work.space])
-      let finished = FrostWork(art: work.art, space: work.space,
-                               image: renderFrost(work.art, box: box, scale: scale, space: work.space, context: context))
+      let finished = FrostWork(art: work.art, smooth: work.smooth, space: work.space,
+                               image: renderFrost(work.art, smooth: work.smooth, box: box, scale: scale, space: work.space, context: context))
       DispatchQueue.main.async {
         MainActor.assumeIsolated {
           if let image = finished.image { storeFrost(image, art: finished.art, box: box, scale: scale, space: finished.space) }
@@ -559,8 +562,8 @@ final class NewPage: NSView {
   /// Prewarms the search's frost for the window's New Page (the search's glass shows the picture's blur from its first
   /// frame): `look`'s picture at the main card's box, off the main thread, so ⌘T finds it kept.
   static func prewarmSearchFrost(look: NewPageBackdrop.Look, box: CGSize, scale: CGFloat, space: CGColorSpace) {
-    guard let art = look.picture?.image, box.width > 0, box.height > 0 else { return }
-    frostOffMain(art, box: box, scale: scale, space: space) { _ in }
+    guard let art = look.picture, box.width > 0, box.height > 0 else { return }
+    frostOffMain(art.image, smooth: art.smoothScaling, box: box, scale: scale, space: space) { _ in }
   }
 
   /// Where an aspect-filled image lands in `box`: the picture scaled to cover it (the larger of the two ratios),
@@ -597,11 +600,11 @@ final class NewPage: NSView {
       let wantsBlur = searchGlass && !frosted
       if wantsBlur {
         searchBlur = Self.cachedFrost(art.image, box: box.size, scale: scale, space: frostSpace)
-        if searchBlur == nil { startSearchFrost(art.image, box: box.size, scale: scale) }
+        if searchBlur == nil { startSearchFrost(art.image, smooth: art.smoothScaling, box: box.size, scale: scale) }
       }
       glassFrost = wantsBlur ? searchBlur.map { ($0, box) } : nil
       frostPending = wantsBlur && searchBlur == nil
-      let frost = frosted ? frostedPicture(art.image, box: box.size, scale: scale, space: frostSpace) : nil
+      let frost = frosted ? frostedPicture(art.image, smooth: art.smoothScaling, box: box.size, scale: scale, space: frostSpace) : nil
       waitingForSwipeFrost = frosted && frost == nil && swipeFrost.running
       if let frost {
         picture.contents = frost
@@ -612,8 +615,9 @@ final class NewPage: NSView {
       } else {
         picture.contents = art.image
         picture.contentsGravity = .resize
-        picture.magnificationFilter = .nearest
-        picture.minificationFilter = .nearest
+        let filter: CALayerContentsFilter = art.smoothScaling ? .linear : .nearest
+        picture.magnificationFilter = filter
+        picture.minificationFilter = filter
         picture.frame = Self.filledFrame(width: art.image.width, height: art.image.height, in: box, scale: scale)
       }
       picture.contentsScale = scale
@@ -715,11 +719,11 @@ final class NewPage: NSView {
   }
 
   /// The search frost's blur, off the main thread; applied only if what it's for still shows.
-  private func startSearchFrost(_ art: CGImage, box: CGSize, scale: CGFloat) {
+  private func startSearchFrost(_ art: CGImage, smooth: Bool, box: CGSize, scale: CGFloat) {
     let space = frostSpace
     let key = FrostKey(art: ObjectIdentifier(art), box: box, scale: scale, space: space.name.map { $0 as String } ?? "\(space)")
     frostJob = key
-    Self.frostOffMain(art, box: box, scale: scale, space: space) { [weak self] image in
+    Self.frostOffMain(art, smooth: smooth, box: box, scale: scale, space: space) { [weak self] image in
       guard let self, self.frostJob == key, self.searchGlass, let image else { return }
       self.frostJob = nil
       self.glassFrost = (image, self.pictureBox(self.bounds.size))

@@ -15,14 +15,14 @@ public enum ShortcutSentences {
     keys.map { "History (\($0))" } ?? "History"
   }
 
-  /// Shelves with nothing on them, and Unsorted when it's empty. `keys`: Save page's (`ShortcutStore.saveGlyphs`).
+  /// Shelves with nothing on them. `keys`: Save page's (`ShortcutStore.saveGlyphs`).
   public static func shelvesEmpty(keys: String?) -> String {
-    keys.map { "Press \($0) on a page to keep it here." } ?? "Save a page to keep it here."
+    keys.map { "Press \($0) on a page to pick a shelf and keep it here." } ?? "Save a page to keep it on a shelf."
   }
 
-  /// An empty shelf: saving a page again picks its shelf. `keys`: Save page's.
+  /// An empty shelf. `keys`: Save page's.
   public static func shelfEmpty(keys: String?) -> String {
-    keys.map { "No pages yet. Press \($0) twice on a page to put it here." } ?? "No pages yet. Save a page, then pick this folder."
+    keys.map { "No pages yet. Press \($0) on a page to put it here." } ?? "No pages yet. Save a page, then pick this shelf."
   }
 
   /// Bookmarks in Lazy Search with nothing saved, under "Nothing saved here yet". `keys`: Save page's.

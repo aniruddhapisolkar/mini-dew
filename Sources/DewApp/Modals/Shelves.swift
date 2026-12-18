@@ -67,8 +67,8 @@ enum ShelvesModals {
 /// Shelves (Modals/Screens/ShelvesModalView.swift's `ShelvesModalView`, its cards, New shelf and placeholder, in AppKit),
 /// built on the Archived Workspaces sheet (`ArchivedWorkspaces`), 840 pt wide: the header (books.vertical.fill in the
 /// accent and "Shelves", title bold, centered), "Pages you kept, on shelves." in secondary (`ShortcutSentences.shelvesEmpty`,
-/// "Press ⌘S on a page to keep it here.", while Unsorted and the shelves are all empty), then a horizontal strip of 300 × 500 cards, 20 apart, 45 pt in:
-/// Unsorted's, one per shelf, "New shelf", and one placeholder while there are no shelves; the cards fade out at the
+/// "Press ⌘S on a page to keep it here.", while there are no shelves), then a horizontal strip of 300 × 500 cards, 20 apart, 45 pt in:
+/// one per shelf, "New shelf", and one placeholder while there are no shelves; the cards fade out at the
 /// sides (a mask). On the panel glass (r18, rim 1 pt in) with the panel outline.
 ///
 /// The cards stay as they are while Shelves changes (each updated in place, a new one for a new shelf), so a title being
@@ -115,7 +115,6 @@ final class Shelves: NSView {
   private let strip = Flipped()
   private let stripHost = Flipped()
   private let fadeMask = StillGradientLayer()
-  private let unsortedCard: ShelfCard
   private var shelfCards: [String: ShelfCard] = [:]
   private let newShelf: NewShelfCard
   private var placeholder: ShelfPlaceholder?
@@ -142,7 +141,6 @@ final class Shelves: NSView {
     self.env = env
     self.app = app
     glass = PanelGlass(app: app)
-    unsortedCard = ShelfCard(env: env, app: app, shelfID: ShelfItem.unsortedID)
     newShelf = NewShelfCard(env: env, app: app)
     colors = PaletteColors(app.palette)
     super.init(frame: .zero)
@@ -176,7 +174,6 @@ final class Shelves: NSView {
     // `LazyHStack`: a card's pages are made as it comes near the strip's visible part; the card under the pointer is
     // read again (`cardHover`).
     _ = cardHover
-    unsortedCard.onPointer = { [weak self] point, entered in self?.cardPointerCrossed(at: point, entered: entered) }
     newShelf.onPointer = { [weak self] point, entered in self?.cardPointerCrossed(at: point, entered: entered) }
     stripHost.wantsLayer = true
     stripHost.addSubview(scroll)
@@ -194,8 +191,7 @@ final class Shelves: NSView {
       let library = self.env.context.shelfLibrary
       let shelves = library?.shelves ?? []
       r.add(shelves)
-      r.add(library?.unsortedPages)
-      for id in [ShelfItem.unsortedID] + shelves.map(\.id) {
+      for id in shelves.map(\.id) {
         r.add(library?.shelfItem(id))
         r.add(library?.shelfSections(id))
       }
@@ -234,15 +230,13 @@ final class Shelves: NSView {
   /// Save page's keys as shown ("⌘S"); nil when it has none, and the lines don't name a key (`ShelvesModalView.saveKeys`).
   private var saveKeys: String? { env.shortcuts.saveGlyphs }
 
-  /// The strip as Shelves has it now: Unsorted's card, a card per shelf (kept from before when it was there), New shelf,
+  /// The strip as Shelves has it now: a card per shelf (kept from before when it was there), New shelf,
   /// and a placeholder while there are no shelves (`max(0, 1 - shelves.count)`).
   private func rebuild() {
     let library = env.context.shelfLibrary
     let shelves = library?.shelves ?? []
     let keys = saveKeys
     var next: [NSView] = []
-    unsortedCard.update(saveKeys: keys)
-    next.append(unsortedCard)
     var kept: [String: ShelfCard] = [:]
     for shelf in shelves where kept[shelf.id] == nil {
       let card = shelfCards[shelf.id] ?? {
@@ -258,7 +252,7 @@ final class Shelves: NSView {
     }
     shelfCards = kept
     // The hovered shelf is gone (its card unhovered as it left the window).
-    if let hovered = cardHover.current, hovered != Self.newShelfKey, hovered != ShelfItem.unsortedID, kept[hovered] == nil {
+    if let hovered = cardHover.current, hovered != Self.newShelfKey, kept[hovered] == nil {
       cardHover.forget()
     }
     newShelf.needsLayout = true
@@ -276,7 +270,7 @@ final class Shelves: NSView {
     cards = next
     // Cards in or out move the rest under a still pointer: its card is read again once they're laid out.
     cardHover.syncSoon()
-    let empty = (library?.unsortedPages.isEmpty ?? true) && shelves.isEmpty
+    let empty = shelves.isEmpty
     subtitle.stringValue = empty ? ShortcutSentences.shelvesEmpty(keys: keys) : "Your saved pages, grouped by folder."
     // As the command decides (`exportShelves`): no page anywhere on Shelves, nothing to export.
     export.isHidden = !(library?.hasShelvedPages ?? false)
@@ -371,8 +365,7 @@ final class Shelves: NSView {
   /// The card of `key` lifts or lights (`on`), or settles.
   private func setCardHovered(_ key: String, _ on: Bool) {
     if key == Self.newShelfKey { return newShelf.setHovered(on) }
-    let card = key == ShelfItem.unsortedID ? unsortedCard : shelfCards[key]
-    card?.setHovered(on)
+    shelfCards[key]?.setHovered(on)
   }
 
   /// A card's enter or exit at `windowPoint`: the hover is read from there (`cardHover`); an exit lights no card.
@@ -393,23 +386,22 @@ final class Shelves: NSView {
   }
 }
 
-/// A shelf's card (`ShelfCardView`, Unsorted's too): "3 pages" over it (caption medium, secondary at 50 %, after the doc.on.doc
+/// A shelf's card (`ShelfCardView`): "3 pages" over it (caption medium, secondary at 50 %, after the doc.on.doc
 /// symbol), then the card, 20 pt in, on the background color
 /// (r15, a 0.5 pt outline in secondary at 20 %): its title (title 2 medium, primary at 80 %; renamed in place, a plain
 /// field at title 2 medium) and its icon on a 28 pt chip (the accent's complement at 15 %, r10) that opens the folder icon
-/// picker (Unsorted's doesn't); its pages, the shelf's loose ones then each folder's under a divider (14 pt medium in the
-/// accent, a deep one's path cut at its head), 36 pt rows 5 apart of the icon and the title (secondary at 80 %) with ✓
-/// (Unsorted) or ✕ while hovered, under a 40 pt fade of the card's color; with
-/// none, the empty state (tray or books.vertical at 22 pt over the hint, callout, centered). Then Open (the accent
+/// picker; its pages, the shelf's loose ones then each folder's under a divider (14 pt medium in the
+/// accent, a deep one's path cut at its head), 36 pt rows 5 apart of the icon and the title (secondary at 80 %) with
+/// ✕ while hovered, under a 40 pt fade of the card's color; with
+/// none, the empty state (books.vertical at 22 pt over the hint, callout, centered). Then Open (the accent
 /// desaturated, the accent hovered, its word coming in after a second on the card; at a quarter while there's nothing to
-/// open) and ⋯ (44 pt, Open's quiet partner, r10): Clear all for Unsorted, else Rename, Change icon and
+/// open) and ⋯ (44 pt, Open's quiet partner, r10): Rename, Change icon and
 /// Delete shelf. Hovered it lifts 2 pt with a soft shadow (spring).
 @MainActor
 final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   let shelfID: String
   private let env: CommandEnvironment
   private let app: AppState
-  private var isUnsorted: Bool { shelfID == ShelfItem.unsortedID }
   private let captionIcon = StillLayer()
   private let caption = Label(labelWithString: "")
   private let shadowLayer = StillLayer()
@@ -510,9 +502,9 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     title.isSelectable = false
     card.addSubview(title)
     chip.app = app
-    chip.isEnabled = !isUnsorted
+    chip.isEnabled = true
     chip.action = { [weak self] in self?.showPicker() }
-    chip.setAccessibilityLabel(isUnsorted ? "Unsorted" : "Change icon")
+    chip.setAccessibilityLabel("Change icon")
     card.addSubview(chip)
     list.drawsBackground = false
     list.hasVerticalScroller = true
@@ -582,12 +574,12 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     let previous = sections
     sections = library?.shelfSections(shelfID) ?? []
     count = sections.reduce(0) { $0 + $1.pages.count }
-    shownTitle = isUnsorted ? ShelfItem.unsortedTitle : (shelf?.displayTitle ?? "")
+    shownTitle = shelf?.displayTitle ?? ""
     title.stringValue = shownTitle
     let pages = "\(count) \("page".pluralize(count: count))"
     caption.stringValue = pages
-    chip.icon = shelf?.iconSpec ?? .symbol(ShelfItem.unsortedIcon)
-    emptyText.stringValue = isUnsorted ? ShortcutSentences.shelvesEmpty(keys: saveKeys) : ShortcutSentences.shelfEmpty(keys: saveKeys)
+    chip.icon = shelf?.iconSpec ?? .symbol(ShelfItem.defaultShelfIcon)
+    emptyText.stringValue = ShortcutSentences.shelfEmpty(keys: saveKeys)
     openButton.isEnabled = count > 0
     openButton.setAccessibilityEnabled(count > 0)
     // `.disabled(count == 0)` (the style's own 50 %) and `.opacity(count == 0 ? 0.5 : 1)`; under the pointer it changes on
@@ -613,7 +605,9 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     more.needsLayout = true
   }
 
-  /// The made views brought up to the items (`ForEach` by id): a kept row takes its page as it is now, a kept
+  private func opacity(of page: ShelfItem) -> Double { 1 }
+
+  /// The made views brought up to the items (`ForEach` by id): a kept row takes its page as it is now and its age, a kept
   /// divider its name and the accent; one whose page or folder is gone is let go (out of the list at the next layout).
   private func refreshMade() {
     let accent = colors.accent
@@ -660,7 +654,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
         case .page(let page):
           var row = rowByID[page.id]
           if row == nil, wanted {
-            let made = Row(app: app, page: page, unsorted: isUnsorted)
+            let made = Row(app: app, page: page, opacity: opacity(of: page))
             made.onOpen = { [weak self] page in self?.openPage(page) }
             made.onRemove = { [weak self] page in self?.remove(page) }
             made.onRename = { [weak self] page in self?.beginRowRename(page) }
@@ -747,11 +741,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   }
 
   private func remove(_ page: ShelfItem) {
-    if isUnsorted {
-      env.context.removeFromShelves([page.id], toastTitle: "Cleared from Unsorted", menuName: "Clear from Unsorted", subtitle: page.displayTitle)
-    } else {
-      env.context.removeFromShelves([page.id], toastTitle: "Removed from \(shownTitle)", menuName: "Remove from Folder", subtitle: page.displayTitle)
-    }
+    env.context.removeFromShelves([page.id], toastTitle: "Removed from \(shownTitle)", menuName: "Remove from Shelf", subtitle: page.displayTitle)
   }
 
   // MARK: Layout
@@ -812,7 +802,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
       let textWidth = area.width - 20
       emptyText.preferredMaxLayoutWidth = textWidth + 4
       let es = emptyText.intrinsicContentSize
-      let symbol = SymbolImages.image(isUnsorted ? "tray" : "books.vertical", pointSize: 22, color: NSColor.secondaryLabelColor.opacity(0.5),
+      let symbol = SymbolImages.image("books.vertical", pointSize: 22, color: NSColor.secondaryLabelColor.opacity(0.5),
                                      appearance: appearance, scale: scale)
       let iconHeight = symbol?.size.height ?? 0
       let block = iconHeight + 6 + es.height
@@ -919,7 +909,6 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   /// Rename: the title becomes a plain field (title 2 medium, "Shelf name"), focused; Return or a click away renames, Esc
   /// leaves it as it was.
   private func beginRename(draft: String? = nil) {
-    guard !isUnsorted else { return }
     // Already renaming: the draft back to the title (`draft = title`), the field kept.
     if renaming, let field = renameField {
       let text = draft ?? shownTitle
@@ -1004,7 +993,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   /// The folder icon picker in a popover under the chip (`FolderIconPicker`, arrow edge bottom): a pick sets the shelf's
   /// icon (Default its 📚) and closes it.
   private func showPicker() {
-    guard !isUnsorted, picker == nil, chip.window != nil else { return }
+    guard picker == nil, chip.window != nil else { return }
     let env = self.env
     let shelfID = self.shelfID
     let current = shelf?.icon
@@ -1038,8 +1027,8 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     picker = nil
   }
 
-  /// ⋯ (a menu): Unsorted's Clear all; a shelf's Rename, Change icon and Delete shelf (Undo in its
-  /// toast puts it back). Exporting every shelf is the sheet's own Export, not a card's.
+  /// ⋯ (a menu): Rename, Change icon and Delete shelf (Undo in its toast puts it back). Exporting every shelf is the
+  /// sheet's own Export, not a card's.
   private func showMenu() {
     Menus.menu(menuItems).popUp(positioning: nil, at: CGPoint(x: 0, y: more.bounds.maxY + 2), in: more)
   }
@@ -1047,22 +1036,15 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   private var menuItems: [DewMenuItem] {
     let env = self.env
     let title = shownTitle
-    var items: [DewMenuItem] = []
-    if isUnsorted {
-      items.append(.button("Clear all", enabled: count != 0) {
-        let ids = env.context.shelfLibrary?.unsortedPages.map(\.id) ?? []
-        env.context.removeFromShelves(ids, toastTitle: "Cleared Unsorted", menuName: "Clear Unsorted", subtitle: nil)
-      })
-    } else {
-      let shelfID = self.shelfID
-      items.append(.button("Rename") { [weak self] in self?.beginRename() })
-      items.append(.button("Change icon") { [weak self] in self?.showPicker() })
-      items.append(.divider)
-      items.append(.button("Delete folder") {
-        env.context.removeFromShelves([shelfID], toastTitle: "Deleted folder", menuName: "Delete Folder", subtitle: title)
-      })
-    }
-    return items
+    let shelfID = self.shelfID
+    return [
+      .button("Rename") { [weak self] in self?.beginRename() },
+      .button("Change icon") { [weak self] in self?.showPicker() },
+      .divider,
+      .button("Delete shelf") {
+        env.context.removeFromShelves([shelfID], toastTitle: "Deleted shelf", menuName: "Delete Shelf", subtitle: title)
+      },
+    ]
   }
 
   // MARK: Parts
@@ -1124,7 +1106,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   }
 
   /// A page (36 pt): its icon (15 pt, r3.2), 10 pt, its title (secondary at 80 %), and while hovered the pencil (renames
-  /// it) and ✓ (Unsorted: clears it) or ✕ (removes it), 11 pt semibold secondary in 22 pt plain buttons 10 apart; a click
+  /// it) and ✕ (removes it), 11 pt semibold secondary in 22 pt plain buttons 10 apart; a click
   /// opens the page in a new tab and closes the sheet. Renaming, the title is a plain
   /// field ("The page's own title", empty gives the page its own title back): Return or focus going elsewhere keeps the
   /// name, Esc leaves it, and a click on the row opens nothing.
@@ -1150,7 +1132,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     /// The name being typed, while the field is open.
     var editedText: String? { field.map { $0.currentEditor()?.string ?? $0.stringValue } }
 
-    init(app: AppState, page: ShelfItem, unsorted: Bool) {
+    init(app: AppState, page: ShelfItem, opacity: Double) {
       self.app = app
       self.page = page
       super.init(frame: .zero)
@@ -1162,7 +1144,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
       title.lineBreakMode = .byTruncatingTail
       title.isSelectable = false
       addSubview(title)
-      remove.symbol = unsorted ? "checkmark" : "xmark"
+      remove.symbol = "xmark"
       remove.isHidden = true
       remove.action = { [weak self] in
         guard let self else { return }
@@ -1210,12 +1192,12 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
 
     private func show() {
       title.stringValue = page.displayTitle
-      remove.setAccessibilityLabel(remove.symbol == "checkmark" ? "Clear \(page.displayTitle)" : "Remove \(page.displayTitle)")
+      remove.setAccessibilityLabel("Remove \(page.displayTitle)")
       pencil.setAccessibilityLabel("Rename \(page.displayTitle)")
       setAccessibilityLabel(page.displayTitle)
     }
 
-    /// The pencil and ✓ / ✕ while hovered, not while renaming.
+    /// The pencil and ✕ while hovered, not while renaming.
     private func showButtons() {
       let shown = hovered && field == nil
       pencil.isHidden = !shown
@@ -1348,7 +1330,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     }
   }
 
-  /// A row's ✓ / ✕ (a 22 pt `.dewPlain` button: the pointing hand over it, no look of its own).
+  /// A row's ✕ (a 22 pt `.dewPlain` button: the pointing hand over it, no look of its own).
   final class GlyphButton: NSView {
     /// The first click into a window that isn't key (or with Dew behind) presses it.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1390,15 +1372,12 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   }
 
   /// The icon on its 28 pt chip (the accent's complement at 15 %, r10; the icon 15 pt medium in an 18 pt box), a plain
-  /// button (the pointing hand over it; the arrow on Unsorted's): it opens the icon picker, and does nothing on
-  /// Unsorted's (disabled). Disabled, the whole label (the chip and its icon) is drawn at half opacity: Unsorted's
-  /// emoji and chip come out faded (measured: the chip's fill and the emoji both exactly halfway to the
-  /// card).
+  /// button (the pointing hand over it): it opens the icon picker.
   final class IconChip: NSView {
     /// The first click into a window that isn't key (or with Dew behind) presses it.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     weak var app: AppState? { didSet { if app !== oldValue { observeImage() } } }
-    var icon: IconSpec = .symbol(ShelfItem.unsortedIcon) { didSet { if icon != oldValue { observeImage() } } }
+    var icon: IconSpec = .symbol(ShelfItem.defaultShelfIcon) { didSet { if icon != oldValue { observeImage() } } }
     var isEnabled = true {
       didSet {
         setAccessibilityEnabled(isEnabled)

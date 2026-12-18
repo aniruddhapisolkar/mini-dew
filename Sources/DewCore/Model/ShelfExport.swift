@@ -96,9 +96,6 @@ public enum ShelfExport {
       out += "</DL><p>\n"
     }
 
-    if let unsorted = tree.items[ShelfItem.unsortedID], !tree.unsortedPages.isEmpty {
-      folder(unsorted, name: ShelfItem.unsortedTitle, level: 1, depth: 0)
-    }
     let shelves = tree.shelves
     let bar = barShelf(shelves)
     for shelf in shelves {

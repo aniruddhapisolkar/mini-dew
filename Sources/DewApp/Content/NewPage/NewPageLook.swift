@@ -3,7 +3,7 @@ import Foundation
 
 /// The new page's backdrop look for the theme (`NewPageBackgroundView.look`).
 enum NewPageLook {
-  @MainActor static func look(_ palette: Palette, on date: Date? = nil) -> NewPageBackdrop.Look {
+  @MainActor static func look(_ palette: Palette, preferences: Preferences? = nil, on date: Date? = nil) -> NewPageBackdrop.Look {
     let dark = switch palette.setting {
     case .light: false
     case .dark: true
@@ -13,6 +13,15 @@ enum NewPageLook {
     // E2E captures of the New Page's own search (`NewPageSearchLooksProbe`): one picture in every theme, Magic too.
     if let scene = pinnedScene {
       return NewPageBackdrop.Look(.linear(degrees: 160), [("808080", 0), ("808080", 1)], art: "backdrop-\(scene)-\(dark ? "dark" : "light")")
+    }
+    // Custom uploaded homepage background takes precedence when enabled and available.
+    if let preferences,
+       preferences.usesCustomHomepageBackground,
+       let filename = preferences.customHomepageBackgroundFile {
+      let artName = HomepageBackgroundStore.artName(for: filename)
+      if BackdropArt.named(artName) != nil {
+        return NewPageBackdrop.customLook(artName: artName)
+      }
     }
     // The day's picture in every theme: Personal colors (the app's, or a workspace's own) tint the frame, not the page.
     return NewPageBackdrop.pick(on: pinnedDate ?? date ?? Date()).look(dark: dark)

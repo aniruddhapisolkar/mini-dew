@@ -29,6 +29,18 @@ public final class Preferences {
   public var customTheme: CustomTheme {
     didSet { if let data = try? JSONEncoder().encode(customTheme) { defaults.set(data, forKey: Keys.customTheme) } }
   }
+  /// Saved custom homepage background filename under `<dataDirectory>/HomepageBackground/`, if uploaded.
+  public var customHomepageBackgroundFile: String? {
+    didSet { defaults.set(customHomepageBackgroundFile, forKey: Keys.customHomepageBackgroundFile) }
+  }
+  /// Display filename shown in Settings for the uploaded homepage background (e.g. `"mountains.jpg"`).
+  public var customHomepageBackgroundName: String? {
+    didSet { defaults.set(customHomepageBackgroundName, forKey: Keys.customHomepageBackgroundName) }
+  }
+  /// Whether the homepage uses the uploaded custom image instead of the daily default backdrop.
+  public var usesCustomHomepageBackground: Bool {
+    didSet { defaults.set(usesCustomHomepageBackground, forKey: Keys.usesCustomHomepageBackground) }
+  }
   /// "Allow Animations" (default on).
   public var enableAnimations: Bool { didSet { defaults.set(enableAnimations, forKey: Keys.enableAnimations) } }
   /// Pinned tabs are kept ahead of unpinned ones within each sibling group (default off). Only while Classic sidebar is on:
@@ -464,6 +476,9 @@ public final class Preferences {
     Self.moveLegacyKeys(in: defaults)
     colorScheme = defaults.string(forKey: Keys.colorScheme).flatMap(ColorSchemeSetting.init(rawValue:)) ?? .magic
     customTheme = defaults.data(forKey: Keys.customTheme).flatMap { try? JSONDecoder().decode(CustomTheme.self, from: $0) } ?? .default
+    customHomepageBackgroundFile = defaults.string(forKey: Keys.customHomepageBackgroundFile)
+    customHomepageBackgroundName = defaults.string(forKey: Keys.customHomepageBackgroundName)
+    usesCustomHomepageBackground = defaults.bool(forKey: Keys.usesCustomHomepageBackground)
     enableAnimations = defaults.object(forKey: Keys.enableAnimations) as? Bool ?? true
     orderedPinnedTabList = defaults.object(forKey: Keys.orderedPinnedTabList) as? Bool ?? false
     onlyColorLoadedTabIcons = defaults.object(forKey: Keys.onlyColorLoadedTabIcons) as? Bool ?? true
@@ -648,6 +663,9 @@ public final class Preferences {
   public enum Keys {
     public static let colorScheme = "colorScheme"
     public static let customTheme = "customTheme"
+    public static let customHomepageBackgroundFile = "customHomepageBackgroundFile"
+    public static let customHomepageBackgroundName = "customHomepageBackgroundName"
+    public static let usesCustomHomepageBackground = "usesCustomHomepageBackground"
     public static let enableAnimations = "enableAnimations"
     public static let orderedPinnedTabList = "orderedPinnedTabList"
     public static let onlyColorLoadedTabIcons = "onlyColorLoadedTabIcons"

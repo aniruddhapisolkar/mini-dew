@@ -66,7 +66,7 @@ public enum DewAgentAppTiers {
     // No Undo: whether Picture in Picture is on isn't something Dew can read back, so a second toggle could turn it on.
     .init(.togglePipInMainPage, .one, .page, done: "Picture in Picture:"),
     .init(.addPageToFavorites, .one, .page, done: "Added to Favorites:"),
-    .init(.savePage, .one, .page, done: "Saved to Unsorted:"),
+    .init(.savePage, .one, .page, done: "Saved to Shelves:"),
     .init(.goBackToMainPinnedUrl, .one, .page, done: "Back to its pinned address:"),
     .init(.toggleRightPanel, .one, .window, done: "Side page", inverse: .toggleRightPanel, coversChat: true),
     .init(.toggleLeftPanel, .one, .window, done: "Sidebar", inverse: .toggleLeftPanel),
@@ -110,7 +110,7 @@ public enum DewAgentAppUndo: Codable, Equatable, Sendable {
   case reopen([UUID])
   /// Unmute the pages the step muted.
   case unmute([UUID])
-  /// Take the shelf item the step made off Shelves, while it's still in Unsorted, where Dew Agent put it.
+  /// Take the shelf item the step made off Shelves.
   case unshelve(item: String)
   /// Unpin the favorite the step pinned.
   case unfavorite(UUID)

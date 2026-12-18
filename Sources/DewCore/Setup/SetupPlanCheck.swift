@@ -98,8 +98,7 @@ public enum SetupPlanCheck {
         return nil
       }
       bookmarkPlaced[id] = key
-      guard let live = library.shelfItem(entry.item.id), live.isPage, SetupScope.isReadable(live.url), let url = live.url,
-            live.parentID != ShelfItem.unsortedID else {
+      guard let live = library.shelfItem(entry.item.id), live.isPage, SetupScope.isReadable(live.url), let url = live.url else {
         note(&change, "\(id) is no longer on Shelves: left out.")
         return nil
       }
