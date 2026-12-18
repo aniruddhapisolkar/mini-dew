@@ -1047,6 +1047,11 @@ enum GeneralPreferences {
           Settings.Row(title: "Search engine", control: .picker(id: nil, titles: engines.map(\.displayTitle),
             selected: { engines.firstIndex(of: settings.settings.preferredSearchEngine) ?? 0 },
             pick: { settings.settings.preferredSearchEngine = engines[$0] })),
+          Settings.Row(title: "Save browsing and search history",
+                       subtitle: "Save new visits and searches on this Mac. Turning this off also pauses Hindsight captures.",
+                       control: .toggle(id: nil, disabled: false, disabledValue: false,
+                                        get: { app.preferences.savesBrowsingHistory },
+                                        set: { app.preferences.savesBrowsingHistory = $0 })),
           // `SettingsLinkRow`: on to Site Search, its own keywords' count beside the chevron.
           Settings.Row(title: "Site Search", subtitle: "Type a keyword, then Tab, to search one site: “yt” for YouTube.",
                            control: .link(value: siteSearchValue(settings.settings.siteSearchShortcuts.count,

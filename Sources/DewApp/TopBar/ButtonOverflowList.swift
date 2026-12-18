@@ -328,6 +328,10 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
   private var colorTag: String?
 
   static let width: CGFloat = 260
+  private static let horizontalInset: CGFloat = 10
+  private static let verticalInset: CGFloat = 8
+  private static let rowGap: CGFloat = 4
+  private static let dividerHeight: CGFloat = 9
   /// A side page's pill's list: its commands run on that page (`TitlePill.showsPageCommands`), not the one in front. Set
   /// after the list is made (and again as another page comes into the pane): its rows read it again.
   var page: UUID? { didSet { if page != oldValue { rebuild() } } }
@@ -353,6 +357,7 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
       self.rebuild()
       self.applyAppearance()
     })
+    DewType.observe(self) { [weak self] in self?.resizeToFitRows() }
     rebuild()
   }
 
@@ -361,11 +366,13 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
 
   override var isFlipped: Bool { true }
 
-  /// Its height for what it lists.
+  private var showsDivider: Bool { !editing && rows.count > 1 }
+
+  /// Its height for the rows actually rendered.
   var fittingHeight: CGFloat {
-    let n = CGFloat(listed.count) + (editing ? 0 : 1 + CGFloat(extraRows.count)) + (projectRow ? 1 : 0)
-    let gaps = CGFloat(max(0, rows.count - 1)) * 2 + (editing ? 0 : 9 + 2)
-    return 6 + n * ButtonListRow.height + gaps + 6
+    let gaps = CGFloat(max(0, rows.count - 1)) * Self.rowGap
+    return 2 * Self.verticalInset + CGFloat(rows.count) * ButtonListRow.height + gaps
+      + (showsDivider ? Self.dividerHeight : 0)
   }
 
   /// Shows it under `anchor` (`.dewPopover(isPresented:arrowEdge: .bottom)`), in the window's light or dark
@@ -424,7 +431,7 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
 
   /// The same browser actions follow folded buttons when the title pill hosts the top bar's menu.
   static func browserMenu(_ folded: [ButtonLayout.Item], app: AppState) -> [ButtonLayout.Item] {
-    let commands: [CommandID] = [.showShelves, .lazySearchHistory, .toggleDownloadsManager, .migrateBrowser, .accountPreferences]
+    let commands: [CommandID] = [.showShelves, .accountPreferences, .toggleDownloadsManager, .migrateBrowser]
     return folded + commands.compactMap { id in
       guard BarButtons.runs(id, app: app), !folded.contains(where: { $0.command == id }) else { return nil }
       return .command(id)
@@ -517,6 +524,10 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
       rows.append(row)
     }
     rows.forEach { addSubview($0) }
+    resizeToFitRows()
+  }
+
+  private func resizeToFitRows() {
     let size = CGSize(width: Self.width, height: fittingHeight)
     if frame.size != size {
       frame.size = size
@@ -543,17 +554,18 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
     // tip, the frame's frost (`DewPopoverFill.Rule.frost`: without it the tip showed nothing).
     layer?.backgroundColor = app.palette.background.cgColor(in: appearance)
     DewPopoverFill.paint(.frost, DewPopoverFill.Colors(app.palette), under: self)
-    var y: CGFloat = 6
-    divider.isHidden = editing
+    let inset = Self.horizontalInset
+    let width = max(0, bounds.width - 2 * inset)
+    var y = Self.verticalInset
+    divider.isHidden = !showsDivider
     for (i, row) in rows.enumerated() {
-      if i > 0 { y += 2 }
-      if !editing, i == rows.count - 1 {
-        // `Divider().padding(.vertical, 4)`.
-        divider.frame = CGRect(x: 6, y: y + 4, width: bounds.width - 12, height: 1)
+      if i > 0 { y += Self.rowGap }
+      if showsDivider, i == rows.count - 1 {
+        divider.frame = CGRect(x: inset, y: y + (Self.dividerHeight - 1) / 2, width: width, height: 1)
         divider.backgroundColor = NSColor.separatorColor.cgColor(in: appearance)
-        y += 9 + 2
+        y += Self.dividerHeight
       }
-      row.frame = CGRect(x: 6, y: y, width: bounds.width - 12, height: ButtonListRow.height)
+      row.frame = CGRect(x: inset, y: y, width: width, height: ButtonListRow.height)
       y += ButtonListRow.height
     }
   }

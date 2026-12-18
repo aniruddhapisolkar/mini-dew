@@ -1,5 +1,28 @@
 import Foundation
 import GRDB
+import Synchronization
+
+/// The current recording session. Turning recording off invalidates delayed writes, even if it is turned back on quickly.
+public final class HistoryRecording: Sendable {
+  private let current: Mutex<UUID?>
+
+  public init(enabled: Bool = true) { current = Mutex(enabled ? UUID() : nil) }
+
+  public var session: UUID? { current.withLock { $0 } }
+
+  func setEnabled(_ enabled: Bool) {
+    current.withLock { session in
+      if enabled != (session != nil) { session = enabled ? UUID() : nil }
+    }
+  }
+
+  func write<Result>(in session: UUID, _ body: () throws -> Result) rethrows -> Result? {
+    try current.withLock { currentSession in
+      guard currentSession == session else { return nil }
+      return try body()
+    }
+  }
+}
 
 /// Records a visit: find-or-create the item for the URL (unique index),
 /// add a visit (score 100) and accumulate `visitCountScore`. (A tagged item's overridden title went back to the tab; a
@@ -52,7 +75,12 @@ public actor HistoryStore {
   let database: AppDatabase
   private let useCase = AddToHistoryUseCase()
 
-  public init(database: AppDatabase) { self.database = database }
+  public nonisolated let recording: HistoryRecording
+
+  public init(database: AppDatabase, recording: HistoryRecording = HistoryRecording()) {
+    self.database = database
+    self.recording = recording
+  }
 
   /// What Hindsight kept of the pages read: history's clears and removals take it too, on this
   /// Mac and when another Mac's clear arrives. Set before the backend starts, while the store is still opening off the
@@ -68,9 +96,11 @@ public actor HistoryStore {
   }
 
   @discardableResult
-  public func recordVisit(_ request: AddToHistoryUseCase.Request) throws -> AddToHistoryUseCase.Result? {
-    guard Self.shouldRecord(request.url) else { return nil }
-    return try database.writer.write { db in try useCase.execute(request, in: db) }
+  public func recordVisit(_ request: AddToHistoryUseCase.Request, session: UUID? = nil) throws -> AddToHistoryUseCase.Result? {
+    guard let session = session ?? recording.session, Self.shouldRecord(request.url) else { return nil }
+    return try database.writer.write { db in
+      try recording.write(in: session) { try useCase.execute(request, in: db) }
+    }
   }
 
   /// Updates the recorded title of a specific visit whose title arrived after the visit was recorded (single-page apps
@@ -78,25 +108,27 @@ public actor HistoryStore {
   /// `visitID` is still that item's latest visit so a late title from one tab cannot overwrite a newer visit from another.
   /// Returns true if `historyItem.title` changed (so `HistoryIndex` needs updating).
   @discardableResult
-  public func updateTitle(_ title: String, forVisitID visitID: Int64, url: URL) throws -> Bool {
-    guard !title.isEmpty, Self.shouldRecord(url) else { return false }
+  public func updateTitle(_ title: String, forVisitID visitID: Int64, url: URL, session: UUID? = nil) throws -> Bool {
+    guard let session = session ?? recording.session, !title.isEmpty, Self.shouldRecord(url) else { return false }
     return try database.writer.write { db in
-      guard var visit = try HistoryVisitRecord.filter(Column("id") == visitID).fetchOne(db),
-            var item = try HistoryItemRecord.filter(Column("id") == visit.itemId).fetchOne(db),
-            item.url == url.absoluteString else { return false }
-      if visit.title != title {
-        visit.title = title
-        try visit.update(db)
-      }
-      let latestID = try Int64.fetchOne(
-        db,
-        sql: "SELECT id FROM historyVisit WHERE itemId = ? ORDER BY visitedAt DESC, id DESC LIMIT 1",
-        arguments: [visit.itemId]
-      )
-      guard latestID == visitID, item.title != title else { return false }
-      item.title = title
-      try item.update(db)
-      return true
+      try recording.write(in: session) {
+        guard var visit = try HistoryVisitRecord.filter(Column("id") == visitID).fetchOne(db),
+              var item = try HistoryItemRecord.filter(Column("id") == visit.itemId).fetchOne(db),
+              item.url == url.absoluteString else { return false }
+        if visit.title != title {
+          visit.title = title
+          try visit.update(db)
+        }
+        let latestID = try Int64.fetchOne(
+          db,
+          sql: "SELECT id FROM historyVisit WHERE itemId = ? ORDER BY visitedAt DESC, id DESC LIMIT 1",
+          arguments: [visit.itemId]
+        )
+        guard latestID == visitID, item.title != title else { return false }
+        item.title = title
+        try item.update(db)
+        return true
+      } ?? false
     }
   }
 
@@ -335,32 +367,34 @@ public actor HistoryStore {
   /// many went in.
   @discardableResult
   public func insertSyncedVisits(_ visits: [SyncedVisit]) throws -> Int {
-    guard !visits.isEmpty else { return 0 }
+    guard let session = recording.session, !visits.isEmpty else { return 0 }
     return try database.writer.write { db in
-      var inserted = 0
-      for v in visits {
-        guard try HistoryVisitRecord.filter(Column("uuid") == v.uuid).fetchCount(db) == 0 else { continue }
-        // The same visit here under another id (from before ids came from url and time): it takes the server's id, and
-        // isn't sent again.
-        if let itemID = try Int64.fetchOne(db, sql: "SELECT id FROM historyItem WHERE url = ?", arguments: [v.url]),
-           let same = try HistoryVisitRecord.filter(Column("itemId") == itemID && Column("visitedAt") == v.time).fetchOne(db) {
-          try db.execute(sql: "UPDATE historyVisit SET uuid = ?, synced = 1 WHERE id = ?", arguments: [v.uuid, same.id])
-          continue
+      try recording.write(in: session) {
+        var inserted = 0
+        for v in visits {
+          guard try HistoryVisitRecord.filter(Column("uuid") == v.uuid).fetchCount(db) == 0 else { continue }
+          // The same visit here under another id (from before ids came from url and time): it takes the server's id, and
+          // isn't sent again.
+          if let itemID = try Int64.fetchOne(db, sql: "SELECT id FROM historyItem WHERE url = ?", arguments: [v.url]),
+             let same = try HistoryVisitRecord.filter(Column("itemId") == itemID && Column("visitedAt") == v.time).fetchOne(db) {
+            try db.execute(sql: "UPDATE historyVisit SET uuid = ?, synced = 1 WHERE id = ?", arguments: [v.uuid, same.id])
+            continue
+          }
+          var item = try HistoryItemRecord.filter(Column("url") == v.url).fetchOne(db)
+            ?? HistoryItemRecord(id: nil, url: v.url, title: nil, overriddenTitle: nil, faviconURL: nil, visitCountScore: 0, visitCount: 0,
+                                 lastVisitAt: nil)
+          if let title = v.title, !title.isEmpty, (item.lastVisitAt ?? .distantPast) <= v.time { item.title = title }
+          item.visitCountScore += AddToHistoryUseCase.visitScore
+          item.visitCount += 1
+          item.lastVisitAt = max(item.lastVisitAt ?? .distantPast, v.time)
+          try item.save(db)
+          var visit = HistoryVisitRecord(id: nil, itemId: item.id!, visitedAt: v.time, title: v.title, score: AddToHistoryUseCase.visitScore,
+                                         workspaceId: nil, tabId: nil, uuid: v.uuid, synced: true)
+          try visit.insert(db)
+          inserted += 1
         }
-        var item = try HistoryItemRecord.filter(Column("url") == v.url).fetchOne(db)
-          ?? HistoryItemRecord(id: nil, url: v.url, title: nil, overriddenTitle: nil, faviconURL: nil, visitCountScore: 0, visitCount: 0,
-                               lastVisitAt: nil)
-        if let title = v.title, !title.isEmpty, (item.lastVisitAt ?? .distantPast) <= v.time { item.title = title }
-        item.visitCountScore += AddToHistoryUseCase.visitScore
-        item.visitCount += 1
-        item.lastVisitAt = max(item.lastVisitAt ?? .distantPast, v.time)
-        try item.save(db)
-        var visit = HistoryVisitRecord(id: nil, itemId: item.id!, visitedAt: v.time, title: v.title, score: AddToHistoryUseCase.visitScore,
-                                       workspaceId: nil, tabId: nil, uuid: v.uuid, synced: true)
-        try visit.insert(db)
-        inserted += 1
-      }
-      return inserted
+        return inserted
+      } ?? 0
     }
   }
 

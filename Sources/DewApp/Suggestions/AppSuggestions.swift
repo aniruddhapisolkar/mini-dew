@@ -58,7 +58,10 @@ extension AppServices {
   /// Something the person did on `page`: not an agent's (`AgentInput`), not on an incognito page.
   func record(_ signal: SuggestionSignal, page: BrowserTab?) {
     guard !AgentInput.isActive else { return }
-    if let page, page.workspace?.isPrivate == true || windows.active?.privateProfile(of: page) != nil { return }
+    if let page {
+      guard preferences.savesBrowsingHistory, page.workspace?.isPrivate != true,
+            windows.active?.privateProfile(of: page) == nil else { return }
+    }
     suggestions.record(signal)
   }
 

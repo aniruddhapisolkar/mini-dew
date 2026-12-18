@@ -419,7 +419,7 @@ public final class TabRuntime {
   public var onVisibleTabsChanged: (@MainActor ([BrowserTab]) -> Void)?
   /// Shown pages' last pictures, and a freed page's comeback with its own (`PageComebacks`).
   public private(set) lazy var comebacks = PageComebacks(runtime: self)
-  private var lastRecordedURL: [UUID: (url: URL, documentGeneration: Int)] = [:]
+  private var lastRecordedURL: [UUID: (url: URL, documentGeneration: Int, session: UUID)] = [:]
   /// The last real (non-noise, non-placeholder) title recorded per tab with the route it came from, so an unread-count
   /// flash before `pushState` doesn't erase the previous route from the ignore set, while returning A → B → A never
   /// ignores A's own title.
@@ -433,6 +433,7 @@ public final class TabRuntime {
   @MainActor
   private final class VisitBox { var id: Int64? }
   private struct PendingHistoryTitle {
+    var session: UUID
     var url: URL
     var documentURL: URL?
     var visitBox: VisitBox
@@ -3874,13 +3875,14 @@ public final class TabRuntime {
     // Nor does a page whose browser is off the record wherever it is (`isPrivate(_:)`).
     guard !isPrivate(tab), !tab.liveState.isDewsOwn else { return }
     guard let history, let url = state.url, HistoryStore.shouldRecord(url) else { return }
+    if let ws = tab.workspace { actions.noteNavigation(in: ws) }
+    guard let session = history.recording.session else { return }
     let documentGeneration = tab.liveState.documentGeneration
-    if let last = lastRecordedURL[tab.id],
+    if let last = lastRecordedURL[tab.id], last.session == session,
        last.url == url || (last.documentGeneration == documentGeneration && AppScopes.hasRegisteredScope(for: url) && Self.sameRoute(last.url, url)) {
       return
     }
-    lastRecordedURL[tab.id] = (url: url, documentGeneration: documentGeneration)
-    if let ws = tab.workspace { actions.noteNavigation(in: ws) }
+    lastRecordedURL[tab.id] = (url: url, documentGeneration: documentGeneration, session: session)
     var ignoredTitles = Set<String>()
     if let ignoredTitle {
       if !Self.sameRoute(state.titleURL, url), !Self.needsDelayedTitle(ignoredTitle, for: url) {
@@ -3899,7 +3901,7 @@ public final class TabRuntime {
     let tabID = tab.id
     let visitBox = VisitBox()
     if needsDelayed {
-      pendingHistoryTitle[tabID] = PendingHistoryTitle(url: url, documentURL: state.documentURL,
+      pendingHistoryTitle[tabID] = PendingHistoryTitle(session: session, url: url, documentURL: state.documentURL,
                                                        visitBox: visitBox, ignoredTitles: ignoredTitles)
     } else {
       pendingHistoryTitle[tabID] = nil
@@ -3910,7 +3912,7 @@ public final class TabRuntime {
     let previous = historyTasks[tabID]
     historyTasks[tabID] = Task { @MainActor [weak self] in
       await previous?.value
-      guard let result = try? await history.recordVisit(request) else { return }
+      guard let result = try? await history.recordVisit(request, session: session) else { return }
       visitBox.id = result.visit.id
       self?.onVisitRecorded?(result, tabID)
     }
@@ -3929,13 +3931,14 @@ public final class TabRuntime {
     pendingHistoryTitle[tab.id] = nil
     lastRealTitle[tab.id] = (url: pending.url, title: title)
     let targetURL = pending.url
+    let session = pending.session
     let tabID = tab.id
     let visitBox = pending.visitBox
     let previous = historyTasks[tabID]
     historyTasks[tabID] = Task { @MainActor [weak self] in
       await previous?.value
       guard let visitID = visitBox.id,
-            (try? await history.updateTitle(title, forVisitID: visitID, url: targetURL)) == true else { return }
+            (try? await history.updateTitle(title, forVisitID: visitID, url: targetURL, session: session)) == true else { return }
       self?.onHistoryTitleUpdated?(visitID, targetURL, title)
     }
   }

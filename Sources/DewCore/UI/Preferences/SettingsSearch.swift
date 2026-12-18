@@ -161,6 +161,8 @@ public enum SettingsSearch {
     // General's first card, with no label over it.
     SettingsSearchEntry(anchor: "preferences.find.import-browser", label: "Import from another browser", tab: .general, keywords: "Chrome Safari bookmarks history migrate"),
     SettingsSearchEntry(anchor: "preferences.find.default-browser", label: "Default browser", tab: .general),
+    SettingsSearchEntry(anchor: "preferences.find.browsing-history", label: "Save browsing and search history", tab: .general,
+                        group: "Lazy Search", keywords: "privacy recording tracking visits pause disable hindsight"),
     SettingsSearchEntry(anchor: "preferences.find.site-search", label: "Site Search", tab: .general, group: "Lazy Search",
                         subtitle: "Type a keyword, then Tab, to search one site: “yt” for YouTube.", keywords: "keywords shortcuts",
                         settingKey: "site-search", opens: .siteSearch),

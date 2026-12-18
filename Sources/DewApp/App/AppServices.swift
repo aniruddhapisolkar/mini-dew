@@ -297,9 +297,9 @@ final class AppServices {
     WorkspaceIconFiles.relocate(library.workspaces + library.archivedWorkspaces, to: userDataDirectory)
     LaunchMarks.mark("services.iconsRelocated")
     session = SessionStore(database: database, library: library)
-    history = HistoryStore(database: database)
     scheduler = ClockScheduler()
     preferences = Preferences(defaults: defaults)
+    history = HistoryStore(database: database, recording: preferences.historyRecording)
     // Settings › Advanced › Experimental "Per-page profiles": the library reads it for every page's profile, before any
     // browser is made.
     library.perPageProfiles = preferences.perPageProfiles

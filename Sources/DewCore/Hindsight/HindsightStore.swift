@@ -355,7 +355,8 @@ public actor HindsightStore {
 
   /// Keeps `page`: a new version when its text changed since the last one on another day, else in place of today's.
   @discardableResult
-  public func keep(_ page: HindsightPage, calendar: Calendar = .current) throws -> Kept {
+  public func keep(_ page: HindsightPage, calendar: Calendar = .current,
+                   shouldRecord: @Sendable () -> Bool = { true }) throws -> Kept {
     var text = page.text
     if text.count > HindsightRules.maximumCharacters { text = String(text.prefix(HindsightRules.maximumCharacters)) }
     let url = page.url.absoluteString
@@ -364,6 +365,7 @@ public actor HindsightStore {
     let flags = DewPageText.flags(in: text).count
     let site = AgentSite.site(of: page.url) ?? page.url.host ?? ""
     return try database.writer.write { db in
+      guard shouldRecord() else { throw CancellationError() }
       let latest = try Row.fetchOne(db, sql: "SELECT id, uuid, capturedAt, fingerprint FROM capture WHERE url = ? ORDER BY capturedAt DESC LIMIT 1",
                                     arguments: [url])
       if let latest, latest["fingerprint"] as String == fingerprint {

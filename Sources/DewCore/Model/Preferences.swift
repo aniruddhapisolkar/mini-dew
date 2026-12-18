@@ -16,6 +16,14 @@ public final class Preferences {
   /// them (`WebKitRouting`'s saved failures and once-only notes).
   public var store: UserDefaults { defaults }
 
+  @ObservationIgnored public let historyRecording: HistoryRecording
+  public var savesBrowsingHistory: Bool {
+    didSet {
+      historyRecording.setEnabled(savesBrowsingHistory)
+      defaults.set(savesBrowsingHistory, forKey: Keys.savesBrowsingHistory)
+    }
+  }
+
   public var colorScheme: ColorSchemeSetting { didSet { defaults.set(colorScheme.rawValue, forKey: Keys.colorScheme) } }
   /// The Custom theme's colors (the theme picker), kept when another theme is picked so going back finds them.
   public var customTheme: CustomTheme {
@@ -449,6 +457,9 @@ public final class Preferences {
   }
 
   public init(defaults: UserDefaults = .standard) {
+    let savesHistory = defaults.object(forKey: Keys.savesBrowsingHistory) as? Bool ?? true
+    historyRecording = HistoryRecording(enabled: savesHistory)
+    savesBrowsingHistory = savesHistory
     self.defaults = defaults
     Self.moveLegacyKeys(in: defaults)
     colorScheme = defaults.string(forKey: Keys.colorScheme).flatMap(ColorSchemeSetting.init(rawValue:)) ?? .magic
@@ -678,6 +689,7 @@ public final class Preferences {
     public static let textSize = "textSize"
     public static let passwordsUnlock = "passwordsUnlock"
     public static let preferHardwareVideoOnYouTube = "preferHardwareVideoOnYouTube"
+    public static let savesBrowsingHistory = "savesBrowsingHistory"
     public static let preloadTopSites = "preloadTopSites"
     public static let askBeforeKeepingLoaded = "askBeforeKeepingLoaded"
     public static let playProtectedVideoWithWebKit = "playProtectedVideoWithWebKit"

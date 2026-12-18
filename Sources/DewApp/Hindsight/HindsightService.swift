@@ -17,6 +17,7 @@ final class HindsightService: HindsightControlling {
   /// Open while Hindsight is on, and while it's off with a file still there (history's clears reach it).
   private(set) var store: HindsightStore?
   private var reading = HindsightReading()
+  private var recordingSession: UUID?
   private var ticker: Timer?
   /// The keep period's daily look, hourly while watching, so it runs with Dew in the background too (`HindsightTicking.pruneCheckInterval`).
   private var pruneTimer: Timer?
@@ -201,8 +202,8 @@ final class HindsightService: HindsightControlling {
 
   /// E2E: keeps `tab`'s page now, as if it were due, every rule applying.
   func keepNowForTests(_ tab: BrowserTab) async {
-    guard let url = tab.url else { return }
-    await keep(HindsightReading.Due(tabID: tab.id, url: url))
+    guard let url = tab.url, let session = currentRecordingSession() else { return }
+    await keep(HindsightReading.Due(tabID: tab.id, url: url), session: session)
   }
 
   /// E2E: the offer as if never shown.
@@ -588,9 +589,10 @@ final class HindsightService: HindsightControlling {
 
   /// A page moved to another address (`TabRuntime.onVisitRecorded`).
   func navigated(tabID: UUID) {
-    guard isOn, let tab = services.library.tab(withID: tabID), let url = tab.url else { return }
+    guard isOn, let session = currentRecordingSession(),
+          let tab = services.library.tab(withID: tabID), let url = tab.url else { return }
     if heldBack[tabID] != url { heldBack[tabID] = nil }
-    keep(reading.navigated(tabID, to: url, at: Date()))
+    keep(reading.navigated(tabID, to: url, at: Date()), session: session)
   }
 
   /// Which page is in front now, and what's due.
@@ -598,19 +600,30 @@ final class HindsightService: HindsightControlling {
     guard isOn else { return }
     let now = Date()
     pruneDaily?(now)
+    guard let session = currentRecordingSession() else { return }
     let tab = services.windows.frontPage()
-    keep(reading.setFront(tab?.id, url: tab?.url, at: now, paused: preferences.settings.isPaused(now: now)))
+    keep(reading.setFront(tab?.id, url: tab?.url, at: now, paused: preferences.settings.isPaused(now: now)), session: session)
+  }
+
+  private func currentRecordingSession() -> UUID? {
+    let session = services.history.recording.session
+    if recordingSession != session {
+      reading = HindsightReading()
+      recordingSession = session
+    }
+    return session
   }
 
   // MARK: Keeping
 
-  private func keep(_ due: [HindsightReading.Due]) {
-    for item in due { Task { await keep(item) } }
+  private func keep(_ due: [HindsightReading.Due], session: UUID) {
+    for item in due { Task { await keep(item, session: session) } }
   }
 
   /// Reads a page that's due and keeps it, if every rule allows.
-  private func keep(_ due: HindsightReading.Due) async {
-    guard let store, !inFlight.contains(due.tabID), let tab = services.library.tab(withID: due.tabID), tab.url == due.url,
+  private func keep(_ due: HindsightReading.Due, session: UUID) async {
+    let recording = services.history.recording
+    guard recording.session == session, let store, !inFlight.contains(due.tabID), let tab = services.library.tab(withID: due.tabID), tab.url == due.url,
           heldBack[due.tabID] != due.url else { return }
     let started = Date()
     // Private pages, incognito workspaces, and a shared favorite while a private workspace is current (`dewAgentIsOff`).
@@ -625,13 +638,13 @@ final class HindsightService: HindsightControlling {
     defer { inFlight.remove(due.tabID) }
     guard let read = await Self.read(browser) else { return }
     // Still the same page, and still not an agent's (it may have started while the page was read).
-    guard tab.url == due.url, !isAgentPage(tab) else { return }
+    guard recording.session == session, tab.url == due.url, !isAgentPage(tab) else { return }
     if let skip = HindsightRules.skip(sensitiveField: read.sensitive, characters: read.text.count) {
       return note(Cost(milliseconds: Date().timeIntervalSince(started) * 1000, characters: read.text.count, kept: nil, skipped: skip))
     }
     let page = HindsightPage(url: due.url, title: read.title.isEmpty ? (tab.title ?? "") : read.title, text: read.text, capturedAt: Date(),
                              hiddenBytes: read.hiddenBytes)
-    let kept = try? await store.keep(page)
+    let kept = try? await store.keep(page, shouldRecord: { recording.session == session })
     note(Cost(milliseconds: Date().timeIntervalSince(started) * 1000, characters: read.text.count, kept: kept, skipped: nil))
   }
 

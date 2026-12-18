@@ -588,10 +588,11 @@ final class WebKitCompatBridge {
       }
 
     case "history.addUrl":
-      guard let history = host?.history,
+      guard let history = host?.history, let session = history.recording.session,
             let urlStr = payload["url"] as? String,
             let url = URL(string: urlStr) else { return nil }
-      _ = try? await history.recordVisit(AddToHistoryUseCase.Request(url: url, title: url.host ?? urlStr))
+      let request = AddToHistoryUseCase.Request(url: url, title: url.host ?? urlStr)
+      _ = try? await history.recordVisit(request, session: session)
       return nil
 
     case "history.deleteUrl":
