@@ -539,7 +539,7 @@ final class ButtonCluster: NSView {
   var folded: [ButtonLayout.Item] { fitted?.fold.folded ?? [] }
 
   /// The "…" shows for `fold`: something folded, or the project (`overflowProject`).
-  private func hasMore(_ fold: ButtonFold) -> Bool { !fold.folded.isEmpty || overflowProject != nil }
+  private func hasMore(_ fold: ButtonFold) -> Bool { place == .topBar || !fold.folded.isEmpty || overflowProject != nil }
 
   /// On the right, exchange the trailing Side Page with the sidebar toggle. Keep custom ordering
   /// and the editor's drop targets intact when Side Page is elsewhere or folded away.
@@ -809,6 +809,7 @@ final class ButtonCluster: NSView {
       }
       if let look = state.looks[item], let button = view as? TopBarButton {
         button.icon = look.icon
+        if case .command = item { button.setAccessibilityLabel(BarButtons.title(item, app: app)) }
         button.isEnabled = look.enabled
       }
       if decors[item] == nil {

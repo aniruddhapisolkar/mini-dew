@@ -1018,6 +1018,10 @@ enum GeneralPreferences {
                                page?.reload()
                              }
                            }),
+          Settings.Row(title: "Import from another browser", subtitle: "Bring over bookmarks, history and more from Chrome or another browser.",
+                       control: .button(title: "Import…", prominent: false, id: "importBrowser") {
+                         env.modals.present(.syncBrowserView(importTypes: nil))
+                       }),
           Settings.Row(title: "Save downloads to", subtitle: nil, control: .picker(id: "advanced.downloadLocation",
             titles: [(folder ?? Preferences.defaultDownloadsFolder).lastPathComponent, "Other", "Ask each time"],
             selected: { folder != nil ? 0 : 2 }, pick: { index in
@@ -1206,21 +1210,13 @@ enum GeneralPreferences {
     return rows
   }
 
-  /// Settings › Advanced (`AdvancedPreferencesView`): Performance (unloading pages and after how long, fading their icons, 120 FPS's menu,
+  /// Settings › Advanced (`AdvancedPreferencesView`): Performance (unloading pages, fading their icons, 120 FPS's menu,
   /// hardware video on YouTube; preloading moved to General › Lazy Search), Experimental (the workspace row, protected
   /// video in WebKit), and in a build without AI, History (Hindsight, `HindsightSettings`).
   static func advanced(env: CommandEnvironment, app: AppState, navigate: @escaping (PreferencesCategory) -> Void) -> NSView {
     let ctx = env.context
     let pref = { (key: AppPreference) -> Settings.Control in
       .toggle(id: nil, disabled: false, disabledValue: false, get: { ctx.boolPreference(key) }, set: { ctx.setBoolPreference(key, $0) })
-    }
-    // "Unload after" (`PageUnloadDelay`), under its switch while it's on: how long a page you left stays loaded. Read while
-    // the page builds, so a change made elsewhere (`dew settings`, Dew Agent's card) rebuilds it.
-    let unloadAfter = { (current: PageUnloadDelay) in
-      Settings.Row(title: "Unload after", subtitle: "How long a page you left stays loaded. Shorter saves memory.",
-                   control: .picker(id: "Unload after", titles: PageUnloadDelay.allCases.map(\.title),
-                                    selected: { PageUnloadDelay.allCases.firstIndex(of: current) ?? 0 },
-                                    pick: { ctx.pageUnloadDelay = PageUnloadDelay.allCases[$0] }))
     }
     // Hindsight's group, in a build without AI (whose AI page has it).
     let hindsightState = HindsightSettingsState()
@@ -1240,7 +1236,6 @@ enum GeneralPreferences {
         Settings.Group(title: "Performance", footer: nil, rows: [
           Settings.Row(title: "Unload unused pages",
                            control: pref(.enableAutomaticPageSuspension)),
-        ] + (ctx.boolPreference(.enableAutomaticPageSuspension) ? [unloadAfter(ctx.pageUnloadDelay)] : []) + [
           // "Keep loaded"'s warning (`BrowserActions.setKeepLoaded`): the way back from its "Don't ask again". Off is the
           // person's alone: another agent's click leaves it on (`DewSettings.askBeforeKeepLoaded`).
           Settings.Row(title: "Ask before using Keep loaded", subtitle: "Off once you choose Keep loaded and don't ask again.",

@@ -12,7 +12,7 @@ import DewCore
 enum ShelfPicker {
   static func view(for modal: Modal, env: CommandEnvironment, app: AppState) -> NSView? {
     guard case .shelfPicker(let request) = modal else { return nil }
-    let placeholder = request.pages.count > 1 ? "Pick a shelf for \(request.pages.count) pages" : "Pick a shelf, or type a new one's name"
+    let placeholder = request.pages.count > 1 ? "Choose a folder for \(request.pages.count) pages" : "Choose a folder, or type a new one's name"
     let list = ModalSearchList(env: env, app: app, placeholder: placeholder, iconName: "books.vertical.fill",
                                    options: options(request, env: env),
                                    searchOptionsOverride: { text in newShelfOption(text, request: request, env: env) })
@@ -50,9 +50,9 @@ enum ShelfPicker {
       }
     }
     if pages.contains(where: { library.isShelved($0.url) }) {
-      options.append(ModalOption(title: "Remove from Shelves", icon: .symbol("trash")) {
+      options.append(ModalOption(title: "Remove from Bookmarks", icon: .symbol("trash")) {
         let ids = pages.flatMap { library.shelvedPages(for: $0.url).map(\.id) }
-        env.context.removeFromShelves(ids, toastTitle: "Removed from Shelves", menuName: "Remove from Shelves", subtitle: subtitle(pages))
+        env.context.removeFromShelves(ids, toastTitle: "Removed from Bookmarks", menuName: "Remove from Bookmarks", subtitle: subtitle(pages))
       })
     }
     return options
@@ -70,7 +70,7 @@ enum ShelfPicker {
     guard !name.isEmpty,
           !library.shelfPlaces.contains(where: { $0.isShelf && $0.path.caseInsensitiveCompare(name) == .orderedSame }) else { return [] }
     let pages = request.pages
-    return [ModalOption(title: "New shelf: \(name)", icon: .symbol("plus"), optionRightText: "Also here",
+    return [ModalOption(title: "New folder: \(name)", icon: .symbol("plus"), optionRightText: "Also here",
                             optionAction: {
       let shelf = library.addShelf(title: name)
       for page in pages { library.alsoPlacePage(url: page.url, title: page.title, in: shelf.id) }

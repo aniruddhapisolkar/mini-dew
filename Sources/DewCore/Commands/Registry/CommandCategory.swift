@@ -23,7 +23,7 @@ public enum CommandCategory: String, CaseIterable, Hashable, Sendable {
     case .splitScreen: return "Side Page & Sidebar"
     case .navigation: return "Navigation"
     case .extensions: return "Extensions"
-    case .shelves: return "Shelves"
+    case .shelves: return "Bookmarks"
     case .advanced: return "Advanced"
     case .help: return "Help"
     case .migration: return "Migration"

@@ -1182,7 +1182,7 @@ extension AppState: CommandContext {
     guard move.removedCopies > 0 else { return }
     let title = "Moved to \(placeName)"
     // Shelves' items only (`BrowserLibrary.undoMove`): no page or workspace.
-    effects.registerUndo(title: title, menuName: "Move to Shelf", stack: false, scope: .none, undo: { [weak self] in self?.library.undoMove(move) },
+    effects.registerUndo(title: title, menuName: "Move to Folder", stack: false, scope: .none, undo: { [weak self] in self?.library.undoMove(move) },
                          cleanup: nil)
     effects.present(toast: ActionToast(title: title, subtitle: pages.count == 1 ? pages[0].title : "\(pages.count) pages",
                                        icon: "books.vertical", showsUndo: true))

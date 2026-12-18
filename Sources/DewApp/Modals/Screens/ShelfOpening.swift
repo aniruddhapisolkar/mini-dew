@@ -15,7 +15,7 @@ enum ShelfOpening {
     guard count <= BrowserLibrary.shelfOpenConfirmLimit else {
       env.modals.present(.modalAlert(ModalContent(
         title: "Open \(count) pages?", icon: .symbol("books.vertical.fill"),
-        text: "They open here, in a folder “\(name)”. The shelf stays as it is.",
+        text: "They open here, in a folder “\(name)”. The bookmark folder stays as it is.",
         buttons: [
           ModalButton(title: "Open \(count) pages", style: .mainAction) { openNow(shelfID, env: env) },
           ModalButton(title: "Cancel", style: .cancelAction) { env.modals.present(.shelves) },

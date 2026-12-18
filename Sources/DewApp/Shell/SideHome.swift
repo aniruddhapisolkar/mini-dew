@@ -589,11 +589,11 @@ final class SplitHome: NSView {
 ///
 /// A row is on the Extensions panel's tile (`ExtensionManagerTile.fill`, r8): the file's icon (32 pt), its name (13
 /// medium, struck through when canceled, two lines at most) and one line under it: when it started, how much has come
-/// in while it runs, "Paused", "Canceled", the name Dew Agent replaced (struck through), or a failure or Safe
+/// in while it runs, "Paused", "Canceled", or a failure or Safe
 /// Browsing's warning in the failure color. A running one has its 3 pt bar under the words; a flagged one's tile is
 /// tinted in the failure color. A finished one takes the pointer: hovered, its tile brightens, and a click opens it (a
 /// PDF in a Dew page, anything else in its Mac app); its magnifying glass (the row icon button, shown on hover) shows
-/// it in Finder. Actions keep their place at rest, so nothing moves on hover (design rule S4): Undo (a renamed file),
+/// it in Finder. Actions keep their place at rest, so nothing moves on hover (design rule S4):
 /// Keep and ✕ Delete (a flagged one), and a running one's ✕ shown on hover.
 @MainActor
 final class DownloadsSide: NSView {
@@ -632,7 +632,6 @@ final class DownloadsSide: NSView {
     var destination: URL?
     var state: DownloadState
     var danger: DownloadDanger
-    var tidied: DownloadRename?
     var progress: Double
     var received: Int64
     var total: Int64
@@ -642,7 +641,6 @@ final class DownloadsSide: NSView {
       destination = entry.destination
       state = entry.state
       danger = entry.danger
-      tidied = entry.tidied
       progress = entry.progress
       received = entry.received
       total = entry.total
@@ -849,8 +847,7 @@ final class DownloadsSide: NSView {
     private let detail = Label(labelWithString: "")
     /// Show in Finder (a finished file): the row icon button, shown on hover.
     private let reveal = TabActionButton(symbol: "magnifyingglass")
-    /// Give a renamed file its first name back, and keep a flagged one: in Back's quiet words.
-    private let undo = BasicButton(title: "Undo", size: 13)
+    /// Keep a flagged file: in Back's quiet words.
     private let keep = BasicButton(title: "Keep", size: 13)
     /// Cancel a running download, or delete a flagged one.
     private let cancel = TabActionButton(symbol: "xmark")
@@ -909,15 +906,12 @@ final class DownloadsSide: NSView {
       name.cell?.truncatesLastVisibleLine = true
       detail.lineBreakMode = .byTruncatingMiddle
       icon.imageScaling = .scaleProportionallyUpOrDown
-      for view in [icon, name, detail, reveal, undo, keep, cancel] as [NSView] { addSubview(view) }
+      for view in [icon, name, detail, reveal, keep, cancel] as [NSView] { addSubview(view) }
       reveal.action = { [weak self] in self?.showInFinder() }
-      undo.action = { [weak self] in self?.undoRename() }
       keep.action = { [weak self] in self?.keepIt() }
       cancel.action = { [weak self] in self?.cancelIt() }
       reveal.setAccessibilityLabel("Show in Finder")
       reveal.setAccessibilityIdentifier("sideView.downloads.showInFinder")
-      undo.setAccessibilityLabel("Undo")
-      undo.setAccessibilityIdentifier("sideView.downloads.undoRename")
       keep.setAccessibilityLabel("Keep")
       keep.setAccessibilityIdentifier("sideView.downloads.keep")
       cancel.setAccessibilityIdentifier("sideView.downloads.cancel")
@@ -932,11 +926,7 @@ final class DownloadsSide: NSView {
       ViewAnchors.tag(self, "sideView.downloads.row.\(entry.id)")
       tips = [
         ToolTip(on: reveal, app: app, text: { "Show in Finder" }),
-        ToolTip(on: undo, app: app, text: { "Give the file its first name back" }),
         ToolTip(on: cancel, app: app, text: { [weak entry] in entry?.danger != DownloadDanger.none ? "Delete" : "Cancel download" }),
-        ToolTip(on: detail, app: app, text: { [weak entry] in
-          entry?.tidied.map { "Renamed by Dew Agent from \($0.original.lastPathComponent)" } ?? ""
-        }),
       ]
       // The pointing hand over a finished file's row: a click opens it.
       Pointer.button(self) { [weak self] in self?.shown.opens ?? false }
@@ -961,23 +951,22 @@ final class DownloadsSide: NSView {
       _ = layoutRow(width: bounds.width, apply: true)
     }
 
-    /// The line under the name: what it says, in the failure color or not, struck through or not.
-    private func detailLine() -> (text: String, failure: Bool, struck: Bool) {
-      if shown.isFlagged { return (shown.danger == .uncommon ? "Not commonly downloaded" : "May be harmful", true, false) }
+    /// The line under the name: what it says, in the failure color or not.
+    private func detailLine() -> (text: String, failure: Bool) {
+      if shown.isFlagged { return (shown.danger == .uncommon ? "Not commonly downloaded" : "May be harmful", true) }
       switch shown.state {
       case .failed:
         // Its toast goes after a while: the row still says it, else it read as a finished file.
-        return ("Couldn't download", true, false)
+        return ("Couldn't download", true)
       case .cancelled:
-        return ("Canceled", false, false)
+        return ("Canceled", false)
       case .paused:
-        return ("Paused", false, false)
+        return ("Paused", false)
       case .inProgress:
-        guard shown.total > 0 else { return ("Downloading…", false, false) }
-        return ("\(Self.bytes.string(fromByteCount: shown.received)) of \(Self.bytes.string(fromByteCount: shown.total))", false, false)
+        guard shown.total > 0 else { return ("Downloading…", false) }
+        return ("\(Self.bytes.string(fromByteCount: shown.received)) of \(Self.bytes.string(fromByteCount: shown.total))", false)
       case .completed:
-        if let tidied = shown.tidied { return (tidied.original.lastPathComponent, false, true) }
-        return (RelativeTimeCopy.string(for: entry.startedAt), false, false)
+        return (RelativeTimeCopy.string(for: entry.startedAt), false)
       }
     }
 
@@ -989,9 +978,8 @@ final class DownloadsSide: NSView {
       // The actions at the row's end. Each keeps its place at rest (a hover-only one at opacity 0), so the words never
       // move on hover.
       var trailing: [NSView] = []
-      reveal.isHidden = true; undo.isHidden = true; keep.isHidden = true; cancel.isHidden = true
+      reveal.isHidden = true; keep.isHidden = true; cancel.isHidden = true
       if shown.state == .completed {
-        if shown.tidied != nil { undo.isHidden = false; trailing.append(undo) }
         reveal.isHidden = false
         reveal.alphaValue = hovering ? 1 : 0
         trailing.append(reveal)
@@ -1022,15 +1010,13 @@ final class DownloadsSide: NSView {
       name.setIfChanged(nameText)
       let ns = name.sizeThatFits(NSSize(width: textWidth + 4, height: .greatestFiniteMagnitude))
       let said = detailLine()
-      // One line: the renamed file's first name cut in the middle, the rest at the end, in the string's own paragraph
-      // style (an attributed string's default, word wrapping, wins over the label's mode and clips with no ellipsis).
+      // Set truncation in the attributed string so its paragraph style doesn't override the label.
       let cut = NSMutableParagraphStyle()
-      cut.lineBreakMode = said.struck ? .byTruncatingMiddle : .byTruncatingTail
-      var attributes: [NSAttributedString.Key: Any] = [
+      cut.lineBreakMode = .byTruncatingTail
+      let attributes: [NSAttributedString.Key: Any] = [
         .font: DewType.font(13), .paragraphStyle: cut,
         .foregroundColor: said.failure ? NSColor.alert : NSColor.secondaryLabelColor,
       ]
-      if said.struck { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       detail.setIfChanged(NSAttributedString(string: said.text, attributes: attributes))
       AccessibilityFixes.setIdentifier(shown.isFailed ? "sideView.downloads.failed" : "sideView.downloads.originalName", on: detail)
       let ds = detail.intrinsicContentSize
@@ -1102,7 +1088,6 @@ final class DownloadsSide: NSView {
       guard entry.state == .completed else { return }
       app.effects.reveal(entry)
     }
-    private func undoRename() { app.effects.undoTidy(entry) }
     private func keepIt() { app.effects.keepDownload(entry) }
     private func cancelIt() { entry.item?.cancel() }
 

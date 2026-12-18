@@ -422,6 +422,15 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
     needsLayout = true
   }
 
+  /// The same browser actions follow folded buttons when the title pill hosts the top bar's menu.
+  static func browserMenu(_ folded: [ButtonLayout.Item], app: AppState) -> [ButtonLayout.Item] {
+    let commands: [CommandID] = [.showShelves, .lazySearchHistory, .toggleDownloadsManager, .migrateBrowser, .accountPreferences]
+    return folded + commands.compactMap { id in
+      guard BarButtons.runs(id, app: app), !folded.contains(where: { $0.command == id }) else { return nil }
+      return .command(id)
+    }
+  }
+
   private func rebuild() {
     rows.forEach { $0.removeFromSuperview() }
     rows.removeAll()
@@ -458,7 +467,12 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
       }
       rows.append(row)
     }
-    for (item, place) in listed {
+    var buttons = listed
+    if place == .topBar && !editing {
+      buttons = Self.browserMenu(items, app: app).map { ($0, place) }
+        + buttons.filter { $0.place != .topBar }
+    }
+    for (item, place) in buttons {
       let info = BarButtons.describe(item, env: env, library: app.library)
       if editing {
         rows.append(EditableRow(app: app, item: item, place: place, title: info.title, icon: info.icon) { [weak self] in self?.close() })

@@ -128,8 +128,6 @@ public enum SettingsSearch {
     "override-modifier": Extra(keywords: "keyboard fn function control"),
     // Advanced
     "unload-unused-pages": Extra(group: "Performance", keywords: "memory ram sleep tabs"),
-    "unload-after": Extra(group: "Performance", subtitle: "How long a page you left stays loaded. Shorter saves memory.",
-                          keywords: "memory ram sleep tabs free idle minutes hours timeout", revealedBy: "settings.unload-unused-pages"),
     "ask-before-keep-loaded": Extra(group: "Performance", subtitle: "Off once you choose Keep loaded and don't ask again.",
                                     keywords: "keep loaded warning ask again battery"),
     "fade-unloaded-icons": Extra(group: "Performance", keywords: "loaded"),
@@ -161,6 +159,7 @@ public enum SettingsSearch {
   /// of its own whose list is the `site-search` key.
   static let rows: [SettingsSearchEntry] = [
     // General's first card, with no label over it.
+    SettingsSearchEntry(anchor: "preferences.find.import-browser", label: "Import from another browser", tab: .general, keywords: "Chrome Safari bookmarks history migrate"),
     SettingsSearchEntry(anchor: "preferences.find.default-browser", label: "Default browser", tab: .general),
     SettingsSearchEntry(anchor: "preferences.find.site-search", label: "Site Search", tab: .general, group: "Lazy Search",
                         subtitle: "Type a keyword, then Tab, to search one site: “yt” for YouTube.", keywords: "keywords shortcuts",

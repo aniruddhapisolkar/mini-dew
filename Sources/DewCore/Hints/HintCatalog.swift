@@ -321,9 +321,9 @@ public enum HintCatalog {
       id: .shelves, priority: 3, style: .compact, on: [.pageSavedToShelves],
       trigger: .count(.pageSavedToShelves, atLeast: 1, within: .session),
       mastery: [.shelvesOpened], masteryCommands: [.showShelves, .searchShelves], command: .showShelves,
-      copy: HintCopy(icon: "books.vertical", title: "Stash pages on Shelves",
-                     body: "Save pages for later from a page’s menu. Press {keys} to open Shelves.",
-                     bodyWithoutKey: "Save pages for later from a page’s menu. Open Shelves to bring them back.")),
+      copy: HintCopy(icon: "books.vertical", title: "Bookmark pages",
+                     body: "Save pages for later from a page’s menu. Press {keys} to open Bookmarks.",
+                     bodyWithoutKey: "Save pages for later from a page’s menu. Open Bookmarks to bring them back.")),
     // The third link opened as a page of its own in one sitting.
     HintDefinition(
       id: .peek, priority: 3, style: .compact, on: [.linkOpenedPage],

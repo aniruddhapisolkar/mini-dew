@@ -1868,6 +1868,7 @@ final class TopBar: NSView, WindowMoveHolding {
           clusterWidth = rightCluster.fit(room: room)
           barFolded = rightCluster.folded
         }
+        barFolded = ButtonOverflowList.browserMenu(barFolded, app: app)
         barRow = row
       } else {
         rightCluster.showsOverflow = true

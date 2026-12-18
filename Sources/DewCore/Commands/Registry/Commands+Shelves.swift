@@ -6,19 +6,23 @@ extension Commands {
   static var shelves: [CommandDefinition] {
     [
       CommandDefinition(.savePage, row: { env in
-        CommandRow(title: "Save page", subtitle: pageSubtitle(env, secondary: false), icon: .symbol("tray.and.arrow.down.fill"),
-                   disabled: savablePages(env.context, .miniWindowAndPrimaryTab).isEmpty || env.context.shelfLibrary == nil, category: .shelves,
+        let pages = savablePages(env.context, .miniWindowAndPrimaryTab)
+        let library = env.context.shelfLibrary
+        let saved = !pages.isEmpty && pages.allSatisfy { library?.isShelved($0.url) == true }
+        return CommandRow(title: saved ? "Edit bookmark" : "Bookmark this tab", subtitle: pageSubtitle(env, secondary: false),
+                   icon: .symbol(saved ? "star.fill" : "star"),
+                   disabled: pages.isEmpty || library == nil, category: .shelves,
                    keywords: "bookmark read later shelf star keep", priority: .high)
       }) { inv in save(inv, .miniWindowAndPrimaryTab) },
 
       CommandDefinition(.saveSidePage, row: { env in
-        CommandRow(title: "Save side page", subtitle: pageSubtitle(env, secondary: true), icon: .symbol("tray.and.arrow.down.fill"),
+        CommandRow(title: "Bookmark side tab", subtitle: pageSubtitle(env, secondary: true), icon: .symbol("tray.and.arrow.down.fill"),
                    disabled: !canSave(env, .secondaryTab), shiftOption: true, category: .shelves,
                    keywords: "bookmark read later shelf star keep", priority: .medium)
       }) { inv in save(inv, .secondaryTab) },
 
       CommandDefinition(.showShelves, fixedRow: {
-        CommandRow(title: "Show shelves", icon: .symbol("books.vertical.fill"), category: .shelves,
+        CommandRow(title: "Show bookmarks", icon: .symbol("books.vertical.fill"), category: .shelves,
                    keywords: "bookmarks library unsorted read later", priority: .medium)
       }) { inv in
         inv.modals.present(.shelves, keyboardShortcut: inv.keyboardShortcut)
@@ -129,9 +133,9 @@ extension Commands {
     inv.env.hints.signal(.pageSavedToShelves)
     let command: CommandID = if case .secondaryTab = target { .saveSidePage } else { .savePage }
     let again = inv.env.shortcuts.commandKeyShortcut(for: command).map(inv.env.shortcuts.keycap)
-    let title = fresh.count == 1 ? "Saved to Unsorted" : "Saved \(fresh.count) pages to Unsorted"
-    inv.context.showToast(ToastRequest(id: "shelves.saved", title: title, icon: "tray.and.arrow.down.fill",
-                                       shortcut: fresh.count == 1 ? again : nil, shortcutText: fresh.count == 1 && again != nil ? "Pick a shelf" : nil))
+    let title = fresh.count == 1 ? "Bookmark added" : "Saved \(fresh.count) pages to Unsorted"
+    inv.context.showToast(ToastRequest(id: "shelves.saved", title: title, icon: "star.fill",
+                                       shortcut: fresh.count == 1 ? again : nil, shortcutText: fresh.count == 1 && again != nil ? "Choose folder" : nil))
   }
 }
 

@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   var menuBar: MenuBarBuilder?
   /// Import from other browsers (`CommandSystem.importer` is weak).
   var importer: ImportSystem?
+  var offerImport = false
   var onboarding: OnboardingSystem?
   var passwords: PasswordsSystem?
   /// ⌥⌘N from other apps: Lazy Search floating over them, opening what's picked in a mini-window.
@@ -781,6 +782,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hints.start(setupDone: (!(self.onboarding?.needsOnboarding ?? false) && !(self.onboarding?.hasPendingWalkthrough ?? false)) || Self.isAutomatedRun, personOpenedDew: firstLaunch)
         // Extension pages still waiting for the tour from an earlier run: on, or now that it's known to be over.
         services.extensionPagesAfterTour.check()
+        if self.offerImport, let app = self.appState, !app.requiresSignIn {
+          self.offerImport = false
+          let makeDefault = Toast.Action(title: "Make default", plain: true) { [weak app] in
+            app?.commandSystem?.env.run(.setDefaultBrowser)
+          }
+          app.toasts.post(Toast(id: "welcome.import", title: "Welcome to Mini Browser", icon: "globe",
+                                sticky: true, showsDismissButton: true,
+                                action: Toast.Action(title: "Import from Chrome…") { [weak app] in
+                                  app?.commandSystem?.env.run(.migrateBrowser)
+                                }, secondaryAction: DefaultBrowser.status.isDew ? nil : makeDefault))
+        }
         LinkClickModifiers.shared.onMouseDown = { [weak hints] event in hints?.mouseDown(event) }
         // Onboarding's Set Up with Dew kept across the quit, now that Tips knows where the tour is.
         if let app = self.appState { AppExtras.core?.tipsStarted(app) }

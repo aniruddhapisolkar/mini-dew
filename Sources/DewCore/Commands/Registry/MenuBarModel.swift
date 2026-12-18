@@ -170,7 +170,7 @@ public extension CommandEnvironment {
         commandItem(.openAcknowledgements, "Acknowledgements"),
         commandItem(.checkForUpdates, "Check for updates"),
         .separator("app.sep1"),
-        commandItem(.accountPreferences, "Preferences"),
+        commandItem(.accountPreferences, "Settings…"),
         .separator("app.sep2"),
         .init(id: "services", title: "Services", kind: .system("services")),
         .separator("app.sep3"),
@@ -182,6 +182,7 @@ public extension CommandEnvironment {
         .init(id: "quit", title: "Quit Dew", kind: .system("quit"), shortcut: Shortcut("q", .command), handledByPipeline: true),
       ]),
       .init(title: "File", items: [
+        commandItem(.newPage, "New Tab"),
         commandItem(.newWindow, "New Window"),
         commandItem(.newPrivateWindow, "New Private Window"),
         commandItem(.closeWindow, "Close Window"),
@@ -213,6 +214,18 @@ public extension CommandEnvironment {
         commandItem(.fitPageWidth, "Fit Page Width"),
         .separator("view.sep1"),
         .init(id: "fullScreen", title: "Enter Full Screen", kind: .command(.windowFullscreen), shortcut: shortcuts.displayShortcut(for: .windowFullscreen)),
+      ]),
+      .init(title: "History", items: [
+        commandItem(.lazySearchHistory, "Show History"),
+        commandItem(.toggleDownloadsManager, "Downloads"),
+      ]),
+      .init(title: "Bookmarks", items: [
+        commandItem(.savePage, "Bookmark This Tab"),
+        commandItem(.showShelves, "Show Bookmarks"),
+        commandItem(.searchShelves, "Search Bookmarks"),
+        .separator("bookmarks.import"),
+        commandItem(.importBookmarks, "Import Bookmarks…"),
+        commandItem(.exportShelves, "Export Bookmarks…"),
       ]),
       .init(title: "Commands", items: [
         commandItem(.lazySearchCommands, "Command Line"),

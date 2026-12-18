@@ -79,8 +79,6 @@ final class Shelves: NSView {
   static let cardHeight = ArchivedWorkspaces.cardHeight
   static let buttonHeight = ArchivedWorkspaces.buttonHeight
   static let width = ArchivedWorkspaces.width
-  /// What ages are read against (a UI scenario would set it).
-  static var clock: () -> Date = { Date() }
   /// The caption line's font (`.caption.weight(.medium)`).
   static var captionFont: NSFont { DewType.font(10, weight: .medium) }
   /// The caption line over a card ("3 pages", or a blank one on New shelf's and the placeholder): a line of the caption
@@ -104,7 +102,7 @@ final class Shelves: NSView {
   private let glass: PanelGlass
   private let outline = StillShapeLayer()
   private let booksIcon = StillLayer()
-  private let title = Label(labelWithString: "Shelves")
+  private let title = Label(labelWithString: "Bookmarks")
   private let subtitle = Label(labelWithString: "")
   /// Export (every shelf, as a bookmarks file other browsers import): findable, not pointed to. A row icon (`.tabIcon`:
   /// the share symbol, faint, no plate until hovered) at the top right on the title's line, where Archived Workspaces
@@ -241,10 +239,9 @@ final class Shelves: NSView {
   private func rebuild() {
     let library = env.context.shelfLibrary
     let shelves = library?.shelves ?? []
-    let now = Self.clock()
     let keys = saveKeys
     var next: [NSView] = []
-    unsortedCard.update(now: now, saveKeys: keys)
+    unsortedCard.update(saveKeys: keys)
     next.append(unsortedCard)
     var kept: [String: ShelfCard] = [:]
     for shelf in shelves where kept[shelf.id] == nil {
@@ -255,7 +252,7 @@ final class Shelves: NSView {
         if cardHover.current == shelf.id { card.setHovered(true) }
         return card
       }()
-      card.update(now: now, saveKeys: keys)
+      card.update(saveKeys: keys)
       kept[shelf.id] = card
       next.append(card)
     }
@@ -280,7 +277,7 @@ final class Shelves: NSView {
     // Cards in or out move the rest under a still pointer: its card is read again once they're laid out.
     cardHover.syncSoon()
     let empty = (library?.unsortedPages.isEmpty ?? true) && shelves.isEmpty
-    subtitle.stringValue = empty ? ShortcutSentences.shelvesEmpty(keys: keys) : "Pages you kept, on shelves."
+    subtitle.stringValue = empty ? ShortcutSentences.shelvesEmpty(keys: keys) : "Your saved pages, grouped by folder."
     // As the command decides (`exportShelves`): no page anywhere on Shelves, nothing to export.
     export.isHidden = !(library?.hasShelvedPages ?? false)
     needsLayout = true
@@ -397,15 +394,15 @@ final class Shelves: NSView {
 }
 
 /// A shelf's card (`ShelfCardView`, Unsorted's too): "3 pages" over it (caption medium, secondary at 50 %, after the doc.on.doc
-/// symbol; Unsorted's "3 pages · fades after a week" after the clock), then the card, 20 pt in, on the background color
+/// symbol), then the card, 20 pt in, on the background color
 /// (r15, a 0.5 pt outline in secondary at 20 %): its title (title 2 medium, primary at 80 %; renamed in place, a plain
 /// field at title 2 medium) and its icon on a 28 pt chip (the accent's complement at 15 %, r10) that opens the folder icon
 /// picker (Unsorted's doesn't); its pages, the shelf's loose ones then each folder's under a divider (14 pt medium in the
 /// accent, a deep one's path cut at its head), 36 pt rows 5 apart of the icon and the title (secondary at 80 %) with ✓
-/// (Unsorted) or ✕ while hovered, Unsorted's fading by age (`ShelfAging`), under a 40 pt fade of the card's color; with
+/// (Unsorted) or ✕ while hovered, under a 40 pt fade of the card's color; with
 /// none, the empty state (tray or books.vertical at 22 pt over the hint, callout, centered). Then Open (the accent
 /// desaturated, the accent hovered, its word coming in after a second on the card; at a quarter while there's nothing to
-/// open) and ⋯ (44 pt, Open's quiet partner, r10): Clear faded and Clear all for Unsorted, else Rename, Change icon and
+/// open) and ⋯ (44 pt, Open's quiet partner, r10): Clear all for Unsorted, else Rename, Change icon and
 /// Delete shelf. Hovered it lifts 2 pt with a soft shadow (spring).
 @MainActor
 final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
@@ -470,7 +467,6 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
   private var sections: [ShelfSection] = []
   private var count = 0
   private var shownTitle = ""
-  private var now = Date()
   private var saveKeys: String?
   /// The title's open rename (`renaming`), for its click away.
   private var titleEdit: ClickAway.Edit?
@@ -579,8 +575,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
 
   /// Reads the shelf again (`ShelfCardView.body`): its title and icon, its pages by section and their count; a title being
   /// renamed keeps its field and its typing.
-  func update(now: Date, saveKeys: String?) {
-    self.now = now
+  func update(saveKeys: String?) {
     self.saveKeys = saveKeys
     let library = env.context.shelfLibrary
     shelf = library?.shelfItem(shelfID)
@@ -590,7 +585,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     shownTitle = isUnsorted ? ShelfItem.unsortedTitle : (shelf?.displayTitle ?? "")
     title.stringValue = shownTitle
     let pages = "\(count) \("page".pluralize(count: count))"
-    caption.stringValue = isUnsorted ? "\(pages) · fades after a week" : pages
+    caption.stringValue = pages
     chip.icon = shelf?.iconSpec ?? .symbol(ShelfItem.unsortedIcon)
     emptyText.stringValue = isUnsorted ? ShortcutSentences.shelvesEmpty(keys: saveKeys) : ShortcutSentences.shelfEmpty(keys: saveKeys)
     openButton.isEnabled = count > 0
@@ -618,11 +613,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     more.needsLayout = true
   }
 
-  private func opacity(of page: ShelfItem) -> Double {
-    isUnsorted ? ShelfAging(addedAt: page.addedAt, now: now).opacity : 1
-  }
-
-  /// The made views brought up to the items (`ForEach` by id): a kept row takes its page as it is now and its age, a kept
+  /// The made views brought up to the items (`ForEach` by id): a kept row takes its page as it is now, a kept
   /// divider its name and the accent; one whose page or folder is gone is let go (out of the list at the next layout).
   private func refreshMade() {
     let accent = colors.accent
@@ -635,7 +626,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
       }
     }
     for (id, row) in Array(rowByID) {
-      if let page = pages[id] { row.update(page: page, opacity: opacity(of: page)) } else { rowByID[id] = nil }
+      if let page = pages[id] { row.update(page: page) } else { rowByID[id] = nil }
     }
     for (id, divider) in Array(dividerByID) {
       if let title = dividers[id] { divider.update(title: title, color: accent) } else { dividerByID[id] = nil }
@@ -669,7 +660,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
         case .page(let page):
           var row = rowByID[page.id]
           if row == nil, wanted {
-            let made = Row(app: app, page: page, unsorted: isUnsorted, opacity: opacity(of: page))
+            let made = Row(app: app, page: page, unsorted: isUnsorted)
             made.onOpen = { [weak self] page in self?.openPage(page) }
             made.onRemove = { [weak self] page in self?.remove(page) }
             made.onRename = { [weak self] page in self?.beginRowRename(page) }
@@ -759,7 +750,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     if isUnsorted {
       env.context.removeFromShelves([page.id], toastTitle: "Cleared from Unsorted", menuName: "Clear from Unsorted", subtitle: page.displayTitle)
     } else {
-      env.context.removeFromShelves([page.id], toastTitle: "Removed from \(shownTitle)", menuName: "Remove from Shelf", subtitle: page.displayTitle)
+      env.context.removeFromShelves([page.id], toastTitle: "Removed from \(shownTitle)", menuName: "Remove from Folder", subtitle: page.displayTitle)
     }
   }
 
@@ -775,7 +766,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     let baseline = Shelves.captionFont.ascender
     var x: CGFloat = 0
     let captionColor = NSColor.secondaryLabelColor.opacity(0.5)
-    if let image = SymbolImages.image(isUnsorted ? "clock" : "doc.on.doc", pointSize: 10, weight: .semibold, color: captionColor,
+    if let image = SymbolImages.image("doc.on.doc", pointSize: 10, weight: .semibold, color: captionColor,
                                      appearance: appearance, scale: scale) {
       image.apply(to: captionIcon)
       let capMid = baseline - DewType.font(10, weight: .semibold).capHeight / 2
@@ -946,7 +937,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     field.cell?.wraps = false
     DewType.track(field, 17, weight: .medium)
     field.textColor = .labelColor
-    field.placeholderString = "Shelf name"
+    field.placeholderString = "Folder name"
     field.stringValue = draft ?? shownTitle
     field.delegate = self
     card.addSubview(field)
@@ -1047,7 +1038,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     picker = nil
   }
 
-  /// ⋯ (a menu): Unsorted's Clear faded (n) and Clear all; a shelf's Rename, Change icon and Delete shelf (Undo in its
+  /// ⋯ (a menu): Unsorted's Clear all; a shelf's Rename, Change icon and Delete shelf (Undo in its
   /// toast puts it back). Exporting every shelf is the sheet's own Export, not a card's.
   private func showMenu() {
     Menus.menu(menuItems).popUp(positioning: nil, at: CGPoint(x: 0, y: more.bounds.maxY + 2), in: more)
@@ -1058,12 +1049,6 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     let title = shownTitle
     var items: [DewMenuItem] = []
     if isUnsorted {
-      let now = self.now
-      let faded = (env.context.shelfLibrary?.unsortedPages ?? []).filter { ShelfAging(addedAt: $0.addedAt, now: now) == .faded }
-      items.append(.button("Clear faded (\(faded.count))", enabled: !faded.isEmpty) {
-        env.context.removeFromShelves(faded.map(\.id), toastTitle: "Cleared \(faded.count) faded \("page".pluralize(count: faded.count))",
-                                      menuName: "Clear Faded Pages", subtitle: nil)
-      })
       items.append(.button("Clear all", enabled: count != 0) {
         let ids = env.context.shelfLibrary?.unsortedPages.map(\.id) ?? []
         env.context.removeFromShelves(ids, toastTitle: "Cleared Unsorted", menuName: "Clear Unsorted", subtitle: nil)
@@ -1073,8 +1058,8 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
       items.append(.button("Rename") { [weak self] in self?.beginRename() })
       items.append(.button("Change icon") { [weak self] in self?.showPicker() })
       items.append(.divider)
-      items.append(.button("Delete shelf") {
-        env.context.removeFromShelves([shelfID], toastTitle: "Deleted shelf", menuName: "Delete Shelf", subtitle: title)
+      items.append(.button("Delete folder") {
+        env.context.removeFromShelves([shelfID], toastTitle: "Deleted folder", menuName: "Delete Folder", subtitle: title)
       })
     }
     return items
@@ -1140,7 +1125,7 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
 
   /// A page (36 pt): its icon (15 pt, r3.2), 10 pt, its title (secondary at 80 %), and while hovered the pencil (renames
   /// it) and ✓ (Unsorted: clears it) or ✕ (removes it), 11 pt semibold secondary in 22 pt plain buttons 10 apart; a click
-  /// opens the page in a new tab and closes the sheet. Unsorted's at its age's opacity. Renaming, the title is a plain
+  /// opens the page in a new tab and closes the sheet. Renaming, the title is a plain
   /// field ("The page's own title", empty gives the page its own title back): Return or focus going elsewhere keeps the
   /// name, Esc leaves it, and a click on the row opens nothing.
   final class Row: NSView, NSTextFieldDelegate {
@@ -1165,12 +1150,11 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
     /// The name being typed, while the field is open.
     var editedText: String? { field.map { $0.currentEditor()?.string ?? $0.stringValue } }
 
-    init(app: AppState, page: ShelfItem, unsorted: Bool, opacity: Double) {
+    init(app: AppState, page: ShelfItem, unsorted: Bool) {
       self.app = app
       self.page = page
       super.init(frame: .zero)
       wantsLayer = true
-      layer?.opacity = Float(opacity)
       icon.actions = ["contents": NSNull(), "frame": NSNull()]
       layer?.addSublayer(icon)
       DewType.track(title, 13)
@@ -1200,9 +1184,8 @@ final class ShelfCard: NSView, NSTextFieldDelegate, NSPopoverDelegate {
       drawIcon()
     }
 
-    /// The page as it is now (renamed, its address changed) at its age's opacity; nothing redone when it's the same.
-    func update(page: ShelfItem, opacity: Double) {
-      if layer?.opacity != Float(opacity) { layer?.opacity = Float(opacity) }
+    /// The page as it is now (renamed, its address changed); nothing redone when it's the same.
+    func update(page: ShelfItem) {
       guard page != self.page else { return }
       let iconChanged = page.rowIcon != self.page.rowIcon
       self.page = page
@@ -1709,7 +1692,7 @@ final class NewShelfCard: NSView, NSTextFieldDelegate {
   private let card = Face()
   private let dashes = StillShapeLayer()
   private let plus = StillLayer()
-  private let label = Label(labelWithString: "New shelf")
+  private let label = Label(labelWithString: "New folder")
   private var field: NSTextField?
   private var naming = false
   private var hovering = false
@@ -1753,7 +1736,7 @@ final class NewShelfCard: NSView, NSTextFieldDelegate {
     card.addSubview(label)
     card.setAccessibilityElement(true)
     card.setAccessibilityRole(.button)
-    card.setAccessibilityLabel("New shelf")
+    card.setAccessibilityLabel("New folder")
     card.setAccessibilityIdentifier("shelves.newShelf")
     card.onPress = { [weak self] in
       guard let self, !self.naming else { return false }
@@ -1875,7 +1858,7 @@ final class NewShelfCard: NSView, NSTextFieldDelegate {
     field.alignment = .center
     DewType.track(field, 15, weight: .medium)
     field.textColor = .labelColor
-    field.placeholderString = "Shelf name"
+    field.placeholderString = "Folder name"
     field.stringValue = draft
     field.delegate = self
     card.addSubview(field)

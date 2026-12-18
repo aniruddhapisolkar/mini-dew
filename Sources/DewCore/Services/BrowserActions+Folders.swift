@@ -186,7 +186,7 @@ extension BrowserActions {
     FolderLayout.normalize(workspace)
     if let first = created.first { show(first, in: workspace) }
     // Only the pages it made (closed if still there) and its folder.
-    fx.registerUndo(title: "Shelf opened", menuName: "Open Shelf", stack: false, scope: .pages(created, in: [workspace]),
+    fx.registerUndo(title: "Folder opened", menuName: "Open Folder", stack: false, scope: .pages(created, in: [workspace]),
                     undo: { [weak self, weak workspace] in
       guard let self, let workspace else { return }
       // Back to the page shown before, when it's still there (a fresh New Page left for the shelf went: `setPrimary`)…

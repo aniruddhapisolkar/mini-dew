@@ -90,7 +90,7 @@ enum SetupImport {
       }
     }
     if supported.contains(.bookmarks), browser.family != .sigmaOS {
-      rows.append(SetupImportRow(id: "bookmarks", types: [.bookmarks], symbol: "bookmark.fill", title: "Bookmarks", landsAs: "Shelves",
+      rows.append(SetupImportRow(id: "bookmarks", types: [.bookmarks], symbol: "bookmark.fill", title: "Bookmarks", landsAs: "Bookmarks",
                                  count: landed(summary?.bookmarks ?? 0, .bookmarks) ?? counted(.bookmarks)))
     }
     // Passwords and the logins that keep sites signed in come from the same Keychain item: one row.
@@ -139,7 +139,7 @@ enum SetupImport {
       rows.append(SetupImportRow(id: "splits", types: [.session], symbol: "rectangle.split.2x1.fill", title: "Side Pages",
                                  count: sidePages.map { $0 > 0 ? format($0) : "–" }))
     }
-    rows.append(SetupImportRow(id: "tags", types: [.bookmarks], symbol: "tag.fill", title: "Tags", landsAs: "Shelves",
+    rows.append(SetupImportRow(id: "tags", types: [.bookmarks], symbol: "tag.fill", title: "Tags", landsAs: "Bookmarks",
                                count: landed(summary?.shelves ?? 0, .bookmarks) ?? counts.map { format($0.tags) }))
     return rows
   }

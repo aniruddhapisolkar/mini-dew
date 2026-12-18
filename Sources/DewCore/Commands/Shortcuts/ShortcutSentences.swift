@@ -22,7 +22,7 @@ public enum ShortcutSentences {
 
   /// An empty shelf: saving a page again picks its shelf. `keys`: Save page's.
   public static func shelfEmpty(keys: String?) -> String {
-    keys.map { "No pages yet. Press \($0) twice on a page to put it here." } ?? "No pages yet. Save a page, then pick this shelf."
+    keys.map { "No pages yet. Press \($0) twice on a page to put it here." } ?? "No pages yet. Save a page, then pick this folder."
   }
 
   /// Bookmarks in Lazy Search with nothing saved, under "Nothing saved here yet". `keys`: Save page's.

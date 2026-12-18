@@ -224,9 +224,6 @@ enum TabRowMenu {
       app.markDoneByPointer(roots + selectionOrTab.filter { t in t.pinned && !roots.contains { $0 === t } })
       if isSelectMode, let ws = workspace { app.actions.clearSelection(in: ws) }
     })
-    items.append(.button("Free (unload)", systemImage: "bolt.fill", enabled: isSelectMode || tab.liveState.hasBrowser) {
-      app.actions.unloadByHand(selectionOrTab)
-    })
     // One page at a time, after its warning (`BrowserActions.setKeepLoaded`); off at once.
     if !isSelectMode, tab.keepLoaded || BrowserActions.canKeepLoaded(tab) {
       items.append(.button(tab.keepLoaded ? "Allow unloading" : "Keep loaded", systemImage: tab.keepLoaded ? "moon.zzz" : BrowserActions.KeepLoadedCopy.icon) {

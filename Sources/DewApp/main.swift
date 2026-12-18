@@ -207,7 +207,15 @@ MainActor.assumeIsolated {
     do { accountData = try AccountDataWiring.open(options: &launchOptions) } catch { AccountDataWiring.failed(error) }
   }
   LaunchMarks.mark("main.accountDataOpened")
-  let onboardingState = OnboardingStateStore(userDataDirectory: launchOptions.dataDirectory).load()
+  let setup = OnboardingStateStore(userDataDirectory: launchOptions.dataDirectory)
+  var onboardingState = setup.load()
+  // Preserve an import or setup already in progress. New local profiles open directly into the browser.
+  let offerImport = !launchOptions.engineHarness && !AppDelegate.isAutomatedRun
+    && !onboardingState.completed && onboardingState.page == nil
+  if offerImport {
+    setup.markCompleted()
+    onboardingState = setup.load()
+  }
   LaunchPrefetch.seedOnboardingState(onboardingState, for: launchOptions.dataDirectory)
   let onboardingCompleted = onboardingState.completed
   let skipDefaultBrowserPrefetch = AppDelegate.isAutomatedRun || DevLaunch.skipsOnboarding() || onboardingCompleted
@@ -264,6 +272,7 @@ MainActor.assumeIsolated {
   } else if let earlyWindowSavedFrame {
     let delegate = AppDelegate(makeEngine: makeEngine, options: launchOptions, accountData: accountData,
                                earlyWindowSavedFrame: earlyWindowSavedFrame)
+    delegate.offerImport = offerImport
     app.delegate = delegate
 #if DEW_E2E
     Harness.hooks?.install(options: launchOptions, appDelegate: delegate)
@@ -272,6 +281,7 @@ MainActor.assumeIsolated {
     let engine = makeEngine({})
     let delegate = AppDelegate(engine: engine, options: launchOptions, accountData: accountData,
                                precreatedWindow: nil)
+    delegate.offerImport = offerImport
     app.delegate = delegate
 #if DEW_E2E
     Harness.hooks?.install(options: launchOptions, appDelegate: delegate)

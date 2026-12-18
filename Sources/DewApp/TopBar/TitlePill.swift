@@ -504,7 +504,8 @@ final class TitlePill: NSView {
         let env = app.commandSystem?.env
         // The side page's: its side twin's keys (Pin side page's), as its "…" lists them.
         let shortcut = side ? BarButtons.onSidePage(id, env: env).shortcut : env?.row(id).flatMap { env?.rowShortcutStrings(id, row: $0) } ?? []
-        return [DewToolTip(BarButtons.title(.command(id), app: app), shortcut: shortcut)]
+        let title = side && id == .savePage ? "Bookmark side tab" : BarButtons.title(.command(id), app: app)
+        return [DewToolTip(title, shortcut: shortcut)]
       }
       view = made
     case .space:
@@ -851,7 +852,12 @@ final class TitlePill: NSView {
       let ids = layout.sidePillCommands { [app] id in PageCommands.acts(id, library: app.library) && BarButtons.onSidePage(id, env: env).runs }
       for id in ids {
         s.running.insert(id)
-        s.looks[.command(id)] = ButtonCluster.Look(icon: BarButtons.icon(id, row: env?.row(id)), enabled: !BarButtons.onSidePage(id, env: env).disabled)
+        var icon = BarButtons.icon(id, row: env?.row(id))
+        if id == .savePage, env?.row(id)?.iconChosen != true {
+          let saved = tab.url.map { app.library.isShelved($0) } ?? false
+          icon = .symbol(saved ? "star.fill" : "star")
+        }
+        s.looks[.command(id)] = ButtonCluster.Look(icon: icon, enabled: !BarButtons.onSidePage(id, env: env).disabled)
       }
       s.foldable = ids.map(ButtonLayout.Item.command)
     }
@@ -2000,6 +2006,9 @@ final class TitlePill: NSView {
             pillButton.isOpen = overflowPopover?.isShown == true
           }
           if let item = button.item, let look = s.looks[item] {
+            if item == .command(.savePage) {
+              pillButton.setAccessibilityLabel(side ? "Bookmark side tab" : BarButtons.title(item, app: app))
+            }
             pillButton.icon = look.icon
             pillButton.isEnabled = look.enabled
           }

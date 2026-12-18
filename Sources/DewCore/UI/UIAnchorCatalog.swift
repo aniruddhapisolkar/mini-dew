@@ -149,7 +149,6 @@ extension UIAnchors {
     "override-modifier": SettingPlace("Use Control as the override key", .shortcuts),
     "expert-mode": SettingPlace("Expert Mode", nil),
     "unload-unused-pages": SettingPlace("Unload unused pages", .advanced),
-    "unload-after": SettingPlace("Unload after", .advanced, shownWhen: "with Unload unused pages on"),
     "ask-before-keep-loaded": SettingPlace("Ask before using Keep loaded", .advanced),
     "fade-unloaded-icons": SettingPlace("Fade icons of unloaded pages", .advanced),
     "high-refresh-rate": SettingPlace("High refresh rate (120 FPS)", .advanced),
@@ -207,6 +206,7 @@ extension UIAnchors {
   /// Settings with no control of their own to point at, and where they're changed instead, in the person's words:
   /// Dew Agent says it as it is (`whereToChange`), so no ids, keys or tools.
   public static let settingsWithoutAnchor: [String: String] = [
+    "unload-after": "Managed automatically using the memory available on this Mac.",
     "theme-colors": "Settings › Appearance › Theme › Personal, in the picker Personal opens",
     // A page of its own, its row Settings' search already has (`SettingsSearch.rows`, preferences.find.site-search).
     "site-search": "Settings › General › Site Search",

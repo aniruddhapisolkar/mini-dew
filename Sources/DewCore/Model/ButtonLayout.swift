@@ -411,7 +411,8 @@ public struct ButtonLayout: Hashable, Sendable {
 
   /// The default buttons: focus mode, downloads, side page; back / forward, reload, copy link; the sidebar button and
   /// Ask Dew Agent.
-  public static let standard = ButtonLayout(topBar: defaults(.topBar), titleBar: defaults(.titleBar), sidebar: defaults(.sidebar),
+  public static let standard = ButtonLayout(topBar: defaults(.topBar), titleBar: defaults(.titleBar) + [.command(.savePage)],
+                                            sidebar: defaults(.sidebar) + [.command(.showShelves)],
                                             sidebarBottom: defaults(.sidebarBottom), sidebarActions: defaults(.sidebarActions),
                                             pageRow: defaults(.pageRow), removed: [])
 

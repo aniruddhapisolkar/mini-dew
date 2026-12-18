@@ -1878,7 +1878,7 @@ final class LazySearch: NSView {
         button.isHidden = false
         if option.shelfItemID != nil {
           // ★ Bookmarks: a saved page's ✕ takes it off Shelves (⌥⌘⌫ too), Undo in the toast.
-          button.show(help: "Remove from Shelves", shortcut: Shortcut(.delete, [.command, .option]).strings)
+          button.show(help: "Remove from Bookmarks", shortcut: Shortcut(.delete, [.command, .option]).strings)
           button.action = { [weak owner = self.owner] in _ = owner?.model.removeBookmark(option) }
         } else if option.isRemovablePage {
           // Removes the page from history (⌥⌘⌫ does the same), Undo in the toast.

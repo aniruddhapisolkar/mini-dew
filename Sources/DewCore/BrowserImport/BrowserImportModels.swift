@@ -763,7 +763,7 @@ public struct BrowserImportSummary: Sendable, Equatable {
       count(favorites, "favorite", "favorites"),
       count(historyItems, "history item", "history items"),
       count(bookmarks, "bookmark", "bookmarks"),
-      count(shelves, "new shelf", "new shelves"),
+      count(shelves, "new bookmark folder", "new bookmark folders"),
       count(cookies, "cookie", "cookies"),
       count(passwords, "password", "passwords"),
       // The store's: ones from folders wait on their page (`dew://unpacked-extensions`), not added.

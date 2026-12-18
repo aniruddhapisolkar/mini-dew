@@ -4,12 +4,12 @@ import Observation
 /// Preferences owned by the command/keyboard/search subsystem. Persisted as one JSON file (in the user data
 /// directory, so `--user-data-dir` isolates test runs). Missing keys decode to the defaults.
 public struct CommandSettings: Codable, Equatable, Sendable {
-  public var shortcutMappingMode: ShortcutMappingMode = .modern
-  public var enableSingleKeyShortcuts = true
+  public var shortcutMappingMode: ShortcutMappingMode = .classic
+  public var enableSingleKeyShortcuts = false
   public var mergeEnterAndExitFocusMode = true
   /// "When shortcuts clash". Switching the shortcut style moves it to that style's default
   /// (`defaultShortcutPreference(for:)`), also when it was picked by hand; a pick stays until the next switch.
-  public var shortcutPreference: ShortcutModePreference = .preferWebsiteInFocusMode
+  public var shortcutPreference: ShortcutModePreference = .preferWebsite
   public var overrideModifier: OverrideModifier = .function
   /// Old name kept: `true` = quit protection OFF.
   public var blockAccidentalQuitProtection = false
@@ -28,7 +28,7 @@ public struct CommandSettings: Codable, Equatable, Sendable {
   public var pageKeptShortcutToastDay: String?
   public var pageKeptShortcutToastKeys: [String] = []
   /// Preferences › Shortcuts "Search from anywhere": its system-wide hot key (⌥⌘N by default) is registered.
-  public var searchFromAnyApp = true
+  public var searchFromAnyApp = false
   /// Still what this profile started with: nothing was changed by hand here, and nothing came from the account's other
   /// Macs. Live sync sends none of it (a new profile's defaults never replace the keyboard the person set up on another
   /// Mac), and the account's values replace it when they arrive. Any change to what syncs (`accountSettings`) clears it.

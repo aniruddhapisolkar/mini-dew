@@ -217,7 +217,7 @@ extension Commands {
       }) { inv in inv.modals.present(modal, keyboardShortcut: inv.keyboardShortcut) }
     }
     return [
-      importCommand(.migrateBrowser, "Migrate browser", icon: "arrow.triangle.2.circlepath.circle.fill", keywords: migrationBrowsers,
+      importCommand(.migrateBrowser, "Import from another browser", icon: "arrow.triangle.2.circlepath.circle.fill", keywords: migrationBrowsers,
                     modal: .syncBrowserView(importTypes: nil), subtitle: "to bring over everything from your old browser"),
       importCommand(.importBookmarks, "Import bookmarks", icon: "bookmark", keywords: "\(migrationBrowsers) migrate shelves", modal: .syncBrowserView(importTypes: [.bookmarks])),
       importCommand(.importCookies, "Import cookies", icon: "line.3.crossed.swirl.circle.fill", keywords: "\(migrationBrowsers) migrate", modal: .syncBrowserView(importTypes: [.cookies])),
@@ -278,7 +278,7 @@ extension Commands {
   static var settings: [CommandDefinition] {
     [
       CommandDefinition(.accountPreferences, fixedRow: {
-        CommandRow(title: "Dew Settings", icon: .symbol("gearshape.fill"), category: .settingsPrivacy,
+        CommandRow(title: "Settings", icon: .symbol("gearshape.fill"), category: .settingsPrivacy,
                    keywords: "settings preferences customize shortcuts credits account", priority: .low)
       }) { inv in
         if case .accountPreferences = inv.modals.modal { inv.modals.dismissCancelled() } else { inv.modals.present(.accountPreferences(nil), keyboardShortcut: inv.keyboardShortcut) }
