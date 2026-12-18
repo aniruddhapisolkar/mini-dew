@@ -431,7 +431,7 @@ final class ButtonOverflowList: NSView, NSPopoverDelegate {
 
   /// The same browser actions follow folded buttons when the title pill hosts the top bar's menu.
   static func browserMenu(_ folded: [ButtonLayout.Item], app: AppState) -> [ButtonLayout.Item] {
-    let commands: [CommandID] = [.showShelves, .accountPreferences, .toggleDownloadsManager, .migrateBrowser]
+    let commands: [CommandID] = [.showShelves, .accountPreferences, .toggleDownloadsManager]
     return folded + commands.compactMap { id in
       guard BarButtons.runs(id, app: app), !folded.contains(where: { $0.command == id }) else { return nil }
       return .command(id)
